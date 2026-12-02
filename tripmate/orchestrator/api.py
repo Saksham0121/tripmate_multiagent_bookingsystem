@@ -69,7 +69,8 @@ async def lifespan(app: FastAPI):
     await pool.close()
 
 
-app = FastAPI(title="TripMate", lifespan=lifespan)
+# No /docs, /redoc or /openapi.json: nothing needs them and they would publish the internal API (P4.7).
+app = FastAPI(title="TripMate", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
 
 @app.get("/health")

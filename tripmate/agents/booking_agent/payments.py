@@ -8,6 +8,7 @@ order, amount and status. Gateway today: the demo simulator; a Razorpay adapter 
 import hashlib
 import hmac
 import json
+import time
 
 from psycopg_pool import AsyncConnectionPool
 
@@ -129,6 +130,9 @@ async def refund_from(pool: AsyncConnectionPool, booking_keys: list[str], amount
     return ids
 
 
+WEBHOOK_TOLERANCE_S = 300
+
+
 def verify_webhook_signature(body: bytes, signature: str) -> bool:
     expected = hmac.new(get_settings().payment_webhook_secret.encode(), body, hashlib.sha256).hexdigest()
     return hmac.compare_digest(expected, signature or "")
@@ -139,6 +143,9 @@ async def handle_webhook(pool: AsyncConnectionPool, body: bytes, signature: str,
     if not verify_webhook_signature(body, signature):
         raise InvalidSignature("bad webhook signature")
     event = json.loads(body)
+    # The event-id header isn't signed, so a captured body could be replayed under a new id: only fresh events count.
+    if not isinstance(event.get("created_at"), int) or abs(time.time() - event["created_at"]) > WEBHOOK_TOLERANCE_S:
+        raise InvalidSignature("stale or undated webhook")
     async with pool.connection() as conn, conn.transaction():
         new = await (await conn.execute(
             "INSERT INTO webhook_events (event_id, type) VALUES (%s, %s) ON CONFLICT DO NOTHING RETURNING event_id",

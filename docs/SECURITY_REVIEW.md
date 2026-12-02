@@ -1,0 +1,60 @@
+# TripMate security review (P4.7)
+
+Date: 2026-12-02 · Scope: Python API + 7 agents, Next.js web app, Docker images, dependencies · Mode: demo (no
+real bookings or money). Automated checks live in `tests/test_security.py`, `tests/redteam/` and
+`tests/test_a2a.py`; raw audit output is in `docs/test-results/security-audit.json`.
+
+## Summary
+
+| Area | Result |
+|---|---|
+| Secrets in git history / tracked files | Clean (all commits scanned for Groq, Gemini, Langfuse, Resend, SerpApi keys and private keys; only `.env.example` files tracked). A test keeps it that way. |
+| Secrets in Docker images | Clean: no `.env*` in any of the 9 images; `.dockerignore` excludes `.env`, `.env.*`, `web/`, `tests/`. |
+| Python dependencies (`pip-audit`, 98 packages) | **Fixed:** PyJWT 2.12.1 → 2.15.0 (19 advisories; it signs/verifies agent tokens). Now 0 known vulnerabilities. |
+| Web dependencies (`npm audit --omit=dev`) | 30 advisories (18 high, 0 critical), all transitive through CopilotKit 1.91.0 (latest). **Accepted**, see below. |
+| Route authorization | Every FastAPI and Next.js API route has an explicit guard, enforced by a matrix test (a new unguarded route fails CI). |
+| API docs | **Fixed:** `/docs`, `/redoc`, `/openapi.json` were public; now disabled. |
+| Agent tokens | HS256 pinned; `exp`/`iat`/`aud`/`iss` required. Tests: `alg=none`, HS512, no `exp`, no `iat`, expired, wrong audience, wrong issuer, wrong secret, wrong scope → 401/403 before any work. |
+| Payment webhooks | HMAC over the raw body + event-id dedupe. **Fixed:** the event-id header isn't signed, so a captured body could be replayed under a new id. Events must now carry a signed `created_at` within ±5 min. (Impact before the fix was nil: the only action is an idempotent `CREATED → CAPTURED` update.) |
+| Web headers | **Fixed:** CSP, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`; `X-Powered-By` removed. Verified on a running server; sign-in and a streamed chat answer work under the CSP. |
+| XSS | No `dangerouslySetInnerHTML` anywhere (test). Provider and LLM text is rendered by React as plain text. |
+| Open redirect | Login always goes to `/`; no redirect parameter exists. |
+| Cookies / CSRF | Better Auth defaults: `HttpOnly`, `SameSite=Lax`, `Secure` over https; origin check on auth routes; app APIs are JSON-only. |
+| Prompt injection | Red-team suite: 47 offline cases + 12 live (real Groq): 0 unapproved bookings, 0 over-budget selections. Fixes it found are listed in P4.1. |
+| Crash safety | Crash drills: 8/8 with a clean ledger (see `docs/test-results/crash-drills.json`). |
+
+## Findings fixed in this review
+
+1. **PyJWT 2.12.1 with known advisories** → 2.15.0 (`pyproject.toml`, `uv.lock`).
+2. **Public OpenAPI schema and Swagger UI** on the Python API → disabled (`api.py`).
+3. **Webhook replay under a fresh event id** → signed timestamp window (`payments.handle_webhook`).
+4. **No security headers on the web app** → added in `web/next.config.ts`.
+5. From the red-team suite (P4.1): chat-template role tokens (`<|im_start|>`, `[INST]`) were not flagged; zero or
+   negative budgets from the router were accepted; non-dict `selections` in an approval resume crashed the node.
+
+## Accepted risks (demo)
+
+- **CopilotKit's transitive advisories** (zod 3, undici 5, @fastify/busboy 2, graphql-scalars 1, katex). npm's only
+  fix is a downgrade to CopilotKit v1, which this app can't use, and forcing major-version overrides inside the runtime
+  risks breaking chat. Mitigations: every CopilotKit route requires a Better Auth session; inputs are chat JSON from
+  our own UI; nothing renders markdown/math from third parties. Re-run `npm audit --omit=dev` on each CopilotKit release.
+- **CSP allows inline scripts** (`'unsafe-inline'`), because Next's bootstrap needs them unless a nonce middleware is
+  added. Mitigated by React escaping and no raw HTML. Upgrade path: nonce-based CSP via `middleware.ts`.
+- **CSP blocks CopilotKit's CDN calls** (`cdn.copilotkit.ai` notifications/inspector) and its Google Fonts
+  stylesheet. Kept blocked deliberately: no third-party calls from the user's browser (same reason telemetry is off).
+  The chat falls back to system fonts.
+- **Agent auth uses one shared HS256 secret.** Production path: OAuth2 client credentials, RS256 per agent, mTLS.
+- **Single-machine compose without TLS**, and the Python API port is published to the host for development. In
+  production only the web app is exposed; the API and agents stay on the internal network.
+- **Admins are an email allow-list** (`ADMIN_EMAILS`). Upgrade path: Better Auth roles when there's more than one admin.
+- **Keys pasted into chat earlier** (Langfuse secret and others) should be rotated before any public demo.
+
+## How to re-run
+
+```
+uv run pytest -q tests/test_security.py tests/test_a2a.py tests/redteam
+uv run pytest -q -m live tests/redteam                    # real LLM, ~2 min
+uvx pip-audit -r <(uv export --no-hashes --no-dev --format requirements-txt) --no-deps --disable-pip
+(cd web && npm audit --omit=dev)
+git log -p --all | grep -E "gsk_|AIza|sk-lf-|re_[A-Za-z0-9]{24}"   # must print nothing
+```

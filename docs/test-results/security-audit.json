@@ -1,0 +1,147 @@
+{
+  "generated_at": "2026-12-02T18:16:49+0530",
+  "python_pip_audit": {
+    "packages": 98,
+    "vulnerable": [],
+    "fixed_this_review": [
+      {
+        "name": "pyjwt",
+        "from": "2.12.1",
+        "to": "2.15.0"
+      }
+    ]
+  },
+  "web_npm_audit_prod": {
+    "counts": {
+      "info": 0,
+      "low": 6,
+      "moderate": 6,
+      "high": 18,
+      "critical": 0,
+      "total": 30
+    },
+    "packages": {
+      "@a2ui/web_core": {
+        "severity": "high",
+        "direct": false
+      },
+      "@ai-sdk/anthropic": {
+        "severity": "moderate",
+        "direct": false
+      },
+      "@ai-sdk/google": {
+        "severity": "moderate",
+        "direct": false
+      },
+      "@ai-sdk/google-vertex": {
+        "severity": "moderate",
+        "direct": false
+      },
+      "@ai-sdk/openai-compatible": {
+        "severity": "moderate",
+        "direct": false
+      },
+      "@ai-sdk/provider-utils": {
+        "severity": "moderate",
+        "direct": false
+      },
+      "@copilotkit/a2ui-renderer": {
+        "severity": "high",
+        "direct": false
+      },
+      "@copilotkit/channels-core": {
+        "severity": "high",
+        "direct": false
+      },
+      "@copilotkit/channels-slack": {
+        "severity": "high",
+        "direct": false
+      },
+      "@copilotkit/channels-teams": {
+        "severity": "high",
+        "direct": false
+      },
+      "@copilotkit/channels-ui": {
+        "severity": "high",
+        "direct": false
+      },
+      "@copilotkit/core": {
+        "severity": "high",
+        "direct": false
+      },
+      "@copilotkit/mcp-apps-renderer": {
+        "severity": "high",
+        "direct": false
+      },
+      "@copilotkit/react-core": {
+        "severity": "high",
+        "direct": true
+      },
+      "@copilotkit/react-ui": {
+        "severity": "high",
+        "direct": true
+      },
+      "@copilotkit/runtime": {
+        "severity": "high",
+        "direct": true
+      },
+      "@copilotkit/runtime-client-gql": {
+        "severity": "high",
+        "direct": false
+      },
+      "@copilotkit/shared": {
+        "severity": "high",
+        "direct": false
+      },
+      "@copilotkit/web-inspector": {
+        "severity": "high",
+        "direct": false
+      },
+      "@fastify/busboy": {
+        "severity": "high",
+        "direct": false
+      },
+      "@hono/node-server": {
+        "severity": "moderate",
+        "direct": false
+      },
+      "graphql-scalars": {
+        "severity": "high",
+        "direct": false
+      },
+      "katex": {
+        "severity": "low",
+        "direct": false
+      },
+      "mermaid": {
+        "severity": "low",
+        "direct": false
+      },
+      "micromark-extension-math": {
+        "severity": "low",
+        "direct": false
+      },
+      "rehype-katex": {
+        "severity": "low",
+        "direct": false
+      },
+      "remark-math": {
+        "severity": "low",
+        "direct": false
+      },
+      "streamdown": {
+        "severity": "low",
+        "direct": false
+      },
+      "undici": {
+        "severity": "high",
+        "direct": false
+      },
+      "zod": {
+        "severity": "high",
+        "direct": false
+      }
+    },
+    "note": "all transitive via @copilotkit/* 1.91.0 (latest); npm's only fix is a downgrade to CopilotKit v1 - accepted, see docs/SECURITY_REVIEW.md"
+  }
+}
