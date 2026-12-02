@@ -24,6 +24,7 @@ type HotelOffer = {
   amenities: string[];
   description: string;
 };
+type ChangeQuote = { change_fee: Money; fare_difference: Money; to_pay: Money; to_refund: Money };
 type ItemBudget = { status: "within" | "over" | "unknown"; gap: Money | null; cheapest: Money | null } | null;
 type CardItem = {
   item_id: string;
@@ -42,6 +43,8 @@ export type ApprovalPayload = {
   total_status: "within" | "over" | "unknown";
   total_gap: Money | null;
   error: string | null;
+  // Present when this card changes an existing flight: what each option costs or refunds (computed server-side).
+  change: { booking: { booking_ref: string; title: string; starts_on: string }; quotes: Record<string, ChangeQuote> } | null;
 };
 
 // Display only: every money decision is made server-side in integer paise.
@@ -104,11 +107,15 @@ export function ApprovalCard({
   const estimate = chosen.every(Boolean)
     ? { amount_minor: chosen.reduce((s, o) => s + priceOf(o!, payload.passengers), 0), currency: "INR" }
     : null;
+  const change = payload.change;
+  const quote = change && chosen[0] ? change.quotes[chosen[0].offer_id] : null;
 
   return (
     <section className="my-3 rounded-xl border border-zinc-300 bg-white p-4 text-zinc-900 shadow-sm dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100">
       <header className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-base font-semibold">Approve your trip</h2>
+        <h2 className="text-base font-semibold">
+          {change ? `Change ${change.booking.booking_ref} (${change.booking.title})` : "Approve your trip"}
+        </h2>
         <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">
           DEMO · no real booking
         </span>
@@ -154,6 +161,13 @@ export function ApprovalCard({
                     {inr({ amount_minor: priceOf(o, payload.passengers), currency: "INR" })}
                   </span>
                   {over && <span className="block text-xs text-amber-700">over budget</span>}
+                  {change?.quotes[o.offer_id] && (
+                    <span className="block text-xs text-zinc-600 dark:text-zinc-400">
+                      {change.quotes[o.offer_id].to_refund.amount_minor > 0
+                        ? `refund ${inr(change.quotes[o.offer_id].to_refund)}`
+                        : `pay ${inr(change.quotes[o.offer_id].to_pay)}`}
+                    </span>
+                  )}
                 </span>
               </label>
             );
@@ -162,12 +176,22 @@ export function ApprovalCard({
       ))}
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-200 pt-3 dark:border-zinc-700">
+        {quote ? (
+          <p className="text-sm">
+            Fare difference <span className="tabular-nums">{inr(quote.fare_difference)}</span> + change fee{" "}
+            <span className="tabular-nums">{inr(quote.change_fee)}</span> ·{" "}
+            <strong className="tabular-nums">
+              {quote.to_refund.amount_minor > 0 ? `you get ${inr(quote.to_refund)} back` : `you pay ${inr(quote.to_pay)}`}
+            </strong>
+          </p>
+        ) : (
         <p className="text-sm">
           Estimated total <strong className="tabular-nums">{estimate ? inr(estimate) : "—"}</strong>
           {payload.total_budget && (
             <span className="text-zinc-600 dark:text-zinc-400"> · budget {inr(payload.total_budget)}</span>
           )}
         </p>
+        )}
         <div className="flex gap-2">
           <button
             type="button"
@@ -178,7 +202,7 @@ export function ApprovalCard({
             }}
             className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
           >
-            Approve &amp; book (demo)
+            {change ? "Approve change (demo)" : "Approve & book (demo)"}
           </button>
           <button
             type="button"

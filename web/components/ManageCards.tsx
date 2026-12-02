@@ -1,0 +1,99 @@
+"use client";
+
+import { useState } from "react";
+import { inr } from "@/components/ApprovalCard";
+
+type Money = { amount_minor: number; currency: string };
+export type Booking = {
+  booking_ref: string;
+  kind: "flight" | "hotel";
+  status: "CONFIRMED" | "CANCELLED" | "CHANGED" | "FAILED" | "PENDING";
+  title: string;
+  starts_on: string;
+  price: Money;
+  refund: Money | null;
+};
+export type CancelPayload = { type: "approve_cancel"; booking: Booking; refund: Money };
+export type ChooseBookingPayload = { type: "choose_booking"; options: Booking[] };
+
+const day = (iso: string) =>
+  new Date(`${iso}T00:00:00`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" });
+export const bookingLine = (b: Booking) => `${b.title} · ${day(b.starts_on)} · ${inr(b.price)}`;
+
+const card =
+  "my-3 rounded-xl border border-zinc-300 bg-white p-4 text-zinc-900 shadow-sm dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100";
+const primary =
+  "rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50";
+const secondary =
+  "rounded-lg border border-zinc-300 px-4 py-2 text-sm hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-800";
+
+export function CancelCard({
+  payload,
+  onChoose,
+}: {
+  payload: CancelPayload;
+  onChoose: (action: "approve" | "cancel") => void;
+}) {
+  const [sent, setSent] = useState(false);
+  const b = payload.booking;
+  const choose = (a: "approve" | "cancel") => {
+    setSent(true);
+    onChoose(a);
+  };
+  return (
+    <section className={card}>
+      <h2 className="mb-2 text-base font-semibold">Cancel {b.booking_ref}?</h2>
+      <p className="mb-1 text-sm">{bookingLine(b)}</p>
+      <p className="mb-4 text-sm">
+        Refund under the fare rules: <strong className="tabular-nums">{inr(payload.refund)}</strong>
+        {payload.refund.amount_minor < b.price.amount_minor && (
+          <span className="text-zinc-600 dark:text-zinc-400"> (of {inr(b.price)} paid)</span>
+        )}
+        . DEMO: no real money moves.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" disabled={sent} onClick={() => choose("approve")} className={primary}>
+          Cancel booking · refund {inr(payload.refund)}
+        </button>
+        <button type="button" disabled={sent} onClick={() => choose("cancel")} className={secondary}>
+          Keep it
+        </button>
+      </div>
+    </section>
+  );
+}
+
+export function ChooseBookingCard({
+  payload,
+  onChoose,
+}: {
+  payload: ChooseBookingPayload;
+  onChoose: (bookingRef: string | null) => void;
+}) {
+  const [sent, setSent] = useState(false);
+  const choose = (ref: string | null) => {
+    setSent(true);
+    onChoose(ref);
+  };
+  return (
+    <section className={card}>
+      <h2 className="mb-3 text-base font-semibold">Which booking do you mean?</h2>
+      <div className="mb-3 space-y-2">
+        {payload.options.map((b) => (
+          <button
+            key={b.booking_ref}
+            type="button"
+            disabled={sent}
+            onClick={() => choose(b.booking_ref)}
+            className="block w-full rounded-lg border border-zinc-200 p-3 text-left text-sm hover:border-blue-600 disabled:opacity-50 dark:border-zinc-700"
+          >
+            <strong>{b.booking_ref}</strong> · {bookingLine(b)}
+          </button>
+        ))}
+      </div>
+      <button type="button" disabled={sent} onClick={() => choose(null)} className={secondary}>
+        None of these
+      </button>
+    </section>
+  );
+}

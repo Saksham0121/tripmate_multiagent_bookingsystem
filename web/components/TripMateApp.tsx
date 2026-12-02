@@ -1,11 +1,19 @@
 "use client";
 
-import { CopilotChat, CopilotKit, useInterrupt } from "@copilotkit/react-core/v2";
+import { CopilotChat, CopilotKit, useAgent, useCopilotKit, useInterrupt } from "@copilotkit/react-core/v2";
 import "@copilotkit/react-core/v2/styles.css";
 import { useRouter } from "next/navigation";
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { authClient } from "@/lib/auth-client";
 import { ApprovalCard, type ApprovalPayload } from "@/components/ApprovalCard";
+import {
+  CancelCard,
+  ChooseBookingCard,
+  type CancelPayload,
+  type ChooseBookingPayload,
+} from "@/components/ManageCards";
+import { MyTrips } from "@/components/MyTrips";
+import { NotificationBell } from "@/components/NotificationBell";
 import { PartialFailureCard, type PartialFailurePayload } from "@/components/PartialFailureCard";
 import { PaymentStep, type PaymentPayload } from "@/components/PaymentStep";
 
@@ -15,8 +23,8 @@ function ApprovalInterrupt() {
   useInterrupt({
     render: ({ interrupt, resolve, cancel }) => {
       // The LangGraph interrupt payload travels in metadata.langgraph.raw (ag-ui-langgraph mapping).
-      const payload = (interrupt?.metadata as { langgraph?: { raw?: ApprovalPayload | PaymentPayload | PartialFailurePayload } } | undefined)
-        ?.langgraph?.raw;
+      type Payload = ApprovalPayload | PaymentPayload | PartialFailurePayload | CancelPayload | ChooseBookingPayload;
+      const payload = (interrupt?.metadata as { langgraph?: { raw?: Payload } } | undefined)?.langgraph?.raw;
       if (payload?.type === "approve_trip") {
         return (
           <ApprovalCard
@@ -33,10 +41,66 @@ function ApprovalInterrupt() {
       if (payload?.type === "partial_failure") {
         return <PartialFailureCard key={interrupt?.id} payload={payload} onChoose={(action) => resolve({ action })} />;
       }
+      if (payload?.type === "approve_cancel") {
+        return <CancelCard key={interrupt?.id} payload={payload} onChoose={(action) => resolve({ action })} />;
+      }
+      if (payload?.type === "choose_booking") {
+        return (
+          <ChooseBookingCard key={interrupt?.id} payload={payload} onChoose={(ref) => resolve({ booking_ref: ref })} />
+        );
+      }
       return <></>;
     },
   });
   return null;
+}
+
+// Sends a chat message as if the user typed it (used by My Trips' Cancel/Change buttons).
+function useAsk() {
+  const { agent } = useAgent();
+  const { copilotkit } = useCopilotKit();
+  return async (text: string) => {
+    agent.addMessage({ id: crypto.randomUUID(), role: "user", content: text });
+    await copilotkit.runAgent({ agent });
+  };
+}
+
+function Main() {
+  const [tab, setTab] = useState<"chat" | "trips">("chat");
+  const ask = useAsk();
+  const tabClass = (t: string) =>
+    `rounded-lg px-3 py-1.5 text-sm ${tab === t ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900" : "hover:bg-zinc-100 dark:hover:bg-zinc-800"}`;
+  return (
+    <main className="mx-auto flex w-full max-w-3xl min-h-0 flex-1 flex-col px-4">
+      <nav className="flex gap-2 pt-3" aria-label="Views">
+        <button type="button" className={tabClass("chat")} aria-pressed={tab === "chat"} onClick={() => setTab("chat")}>
+          Chat
+        </button>
+        <button type="button" className={tabClass("trips")} aria-pressed={tab === "trips"} onClick={() => setTab("trips")}>
+          My Trips
+        </button>
+      </nav>
+      <ApprovalInterrupt />
+      {/* The chat stays mounted so a conversation survives a look at My Trips. */}
+      <div className={tab === "chat" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
+        <CopilotChat
+          className="min-h-0 flex-1"
+          labels={{
+            chatInputPlaceholder:
+              "e.g. Book the cheapest morning flight from Mumbai to Delhi on 15 December under ₹6,000",
+          }}
+        />
+      </div>
+      {tab === "trips" && (
+        <MyTrips
+          onAsk={(text) => {
+            setTab("chat");
+            void ask(text);
+          }}
+        />
+      )}
+    </main>
+  );
 }
 
 export function TripMateApp({ userName }: { userName: string }) {
@@ -57,6 +121,7 @@ export function TripMateApp({ userName }: { userName: string }) {
               <p className="text-sm text-zinc-600 dark:text-zinc-400">Search and book flights and hotels by chatting.</p>
             </div>
             <div className="flex items-center gap-3 text-sm text-zinc-700 dark:text-zinc-300">
+              <NotificationBell />
               <span>{userName}</span>
               <button
                 type="button"
@@ -71,16 +136,7 @@ export function TripMateApp({ userName }: { userName: string }) {
             </div>
           </div>
         </header>
-        <main className="mx-auto flex w-full max-w-3xl min-h-0 flex-1 flex-col px-4">
-          <ApprovalInterrupt />
-          <CopilotChat
-            className="min-h-0 flex-1"
-            labels={{
-              chatInputPlaceholder:
-                "e.g. Book the cheapest morning flight from Mumbai to Delhi on 15 December under ₹6,000",
-            }}
-          />
-        </main>
+        <Main />
       </div>
     </CopilotKit>
   );
