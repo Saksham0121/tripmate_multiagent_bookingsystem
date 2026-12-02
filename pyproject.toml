@@ -28,7 +28,8 @@ packages = ["tripmate"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-markers = ["live: calls real external APIs (skipped unless -m live)", "db: needs Postgres from docker compose"]
+markers = ["live: calls real external APIs (skipped unless -m live)", "db: needs Postgres from docker compose",
+           "redis: needs Redis from docker compose"]
 addopts = "-m 'not live'"
 
 [tool.ruff]

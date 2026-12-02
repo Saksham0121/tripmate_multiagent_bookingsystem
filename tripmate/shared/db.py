@@ -41,6 +41,19 @@ CREATE TABLE IF NOT EXISTS outbox (
 );
 CREATE INDEX IF NOT EXISTS outbox_unpublished_idx ON outbox (id) WHERE published_at IS NULL;
 
+-- In-app notifications (Notification Agent). One per outbox event; emailed_at set once the email went out.
+CREATE TABLE IF NOT EXISTS notifications (
+    id         bigserial PRIMARY KEY,
+    event_id   uuid NOT NULL UNIQUE,
+    user_id    text NOT NULL,
+    title      text NOT NULL,
+    body       text NOT NULL,
+    read_at    timestamptz,
+    emailed_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS notifications_user_idx ON notifications (user_id, created_at DESC);
+
 -- TripMate's own payment ledger (merchant side).
 CREATE TABLE IF NOT EXISTS payments (
     id             bigserial PRIMARY KEY,

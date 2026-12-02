@@ -104,3 +104,34 @@ def test_webhook_stays_signature_authenticated(client):
 def test_health_is_public(client):
     c, _ = client
     assert c.get("/health").json()["status"] == "ok"
+
+
+@pytest.mark.db
+def test_trips_and_notifications_need_auth(client):
+    c, _ = client
+    assert c.get("/trips").status_code == 401
+    assert c.get("/notifications").status_code == 401
+    assert c.post("/notifications/read").status_code == 401
+
+
+@pytest.mark.db
+def test_trips_and_notifications_are_per_user(client):
+    c, api = client
+    from tests.test_hotel_agent import HOTELS
+    from tripmate.agents.booking_agent import sandbox
+    from tripmate.agents.notification_agent import notifier
+    alice, bob = f"alice-{uuid.uuid4()}", f"bob-{uuid.uuid4()}"
+    pool = api.state["pool"]
+    ref = c.portal.call(sandbox.confirm, pool, HOTELS[0], alice, f"k-{uuid.uuid4()}")
+    c.portal.call(notifier.handle_event, pool, {"event_id": str(uuid.uuid4()), "type": "booking_confirmed",
+                                                "user_id": alice, "payload": {
+                                                    "booking_ref": ref, "kind": "hotel", "amount_minor": 280500,
+                                                    "currency": "INR", "item": {"name": "Centaur"}}})
+    trips = c.get("/trips", headers=auth(user=alice)).json()
+    assert [t["booking_ref"] for t in trips] == [ref]
+    assert c.get("/trips", headers=auth(user=bob)).json() == []
+    n = c.get("/notifications", headers=auth(user=alice)).json()
+    assert n["unread"] == 1 and ref in n["items"][0]["title"]
+    assert c.get("/notifications", headers=auth(user=bob)).json() == {"items": [], "unread": 0}
+    assert c.post("/notifications/read", headers=auth(user=alice)).status_code == 200
+    assert c.get("/notifications", headers=auth(user=alice)).json()["unread"] == 0

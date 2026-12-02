@@ -4,6 +4,8 @@ Only the Next.js server calls this API (internal token + verified user id), exce
 /health. A chat thread belongs to the user who started it; nobody else can run or resume it.
 """
 
+import asyncio
+import contextlib
 import logging
 from contextlib import asynccontextmanager
 from typing import Annotated, Literal
@@ -16,6 +18,8 @@ from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from pydantic import BaseModel
 
 from tripmate.agents.booking_agent import payments, sandbox, sandbox_pay
+from tripmate.agents.notification_agent import notifier
+from tripmate.orchestrator import events
 from tripmate.orchestrator.graph import build_graph
 from tripmate.shared.auth import UserContext, verify_internal
 from tripmate.shared.config import UnsafeConfigError, assert_safe_mode, get_settings
@@ -48,7 +52,12 @@ async def lifespan(app: FastAPI):
         emit_interrupt_outcome=True,  # standard AG-UI interrupts for the CopilotKit v2 client
         enable_legacy_on_interrupt_event=False,
     ))
+    worker = asyncio.create_task(events.run_forever(pool, settings.redis_url)) if settings.run_event_worker else None
     yield
+    if worker:
+        worker.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await worker
     await pool.close()
 
 
@@ -77,6 +86,23 @@ async def run_agent(input_data: RunAgentInput, request: Request, user: CurrentUs
         async for event in agent.run(input_data):
             yield encoder.encode(event)
     return StreamingResponse(events(), media_type=encoder.get_content_type())
+
+
+@app.get("/trips")
+async def trips(user: CurrentUser) -> list[dict]:
+    """My Trips: the caller's own bookings, newest first (RULES.md #18)."""
+    return [b.model_dump(mode="json") for b in await sandbox.list_bookings(state["pool"], user.user_id)]
+
+
+@app.get("/notifications")
+async def notifications(user: CurrentUser) -> dict:
+    return await notifier.list_notifications(state["pool"], user.user_id)
+
+
+@app.post("/notifications/read")
+async def notifications_read(user: CurrentUser) -> dict:
+    await notifier.mark_read(state["pool"], user.user_id)
+    return {"ok": True}
 
 
 class CheckoutIn(BaseModel):
