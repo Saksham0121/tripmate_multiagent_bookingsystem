@@ -86,6 +86,18 @@ async def test_cancel_books_nothing(fakes):
     assert out["status"] == "cancelled" and fakes["confirm"] == []
 
 
+async def test_agui_cancel_sentinel_cancels(fakes):
+    g, c = build_graph(InMemorySaver(), pool=None), cfg()
+    await run(g, {"messages": [HumanMessage("book")]}, c)
+    out = await run(g, Command(resume={"__agui_cancelled__": True, "interrupt_id": "x"}), c)
+    assert out["status"] == "cancelled" and fakes["confirm"] == []
+
+
+async def test_interrupt_has_message_for_ui(fakes):
+    card = interrupt_of(await run(build_graph(InMemorySaver(), pool=None), {"messages": [HumanMessage("b")]}, cfg()))
+    assert card["message"].startswith("Here are the best options")
+
+
 async def test_price_rise_goes_back_to_approval(fakes, monkeypatch):
     async def higher(offer):
         return Money(amount_minor=offer.price.amount_minor + 68000)

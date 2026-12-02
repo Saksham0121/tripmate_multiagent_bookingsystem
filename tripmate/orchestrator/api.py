@@ -36,6 +36,8 @@ async def lifespan(app: FastAPI):
             config={"recursion_limit": 25, "configurable": {"user_id": "demo-user"},
                     "callbacks": tracing_callbacks()},
             emit_raw_events=False,
+            emit_interrupt_outcome=True,  # standard AG-UI interrupts for the CopilotKit v2 client
+            enable_legacy_on_interrupt_event=False,
         ),
         "/agent",
     )

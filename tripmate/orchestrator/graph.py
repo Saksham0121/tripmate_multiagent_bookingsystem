@@ -108,7 +108,7 @@ def build_graph(checkpointer, pool: AsyncConnectionPool):
             note = f"\n\nAll options are over your budget; the cheapest is {Money(**state['budget_gap']).display()} over."
         if state.get("relaxations_applied"):
             note += "\nNone of your preferred airlines fit the budget, so I included other airlines."
-        return "Here are the best options:\n" + "\n".join(lines) + note
+        return "Here are the best options:\n\n" + "\n".join(lines) + note
 
     async def show_results(state: TripState) -> dict:
         return _done(state, _summary(state), "results_shown")
@@ -125,15 +125,16 @@ def build_graph(checkpointer, pool: AsyncConnectionPool):
             "budget_gap": state.get("budget_gap"),
             "relaxations_applied": state.get("relaxations_applied", []),
             "error": state.get("approval_error"),
-            "summary": _summary(state),
+            "message": _summary(state),
         })
-        action = (decision or {}).get("action")
+        decision = decision if isinstance(decision, dict) else {}
+        action = "cancel" if decision.get("__agui_cancelled__") else decision.get("action")  # AG-UI cancel()
         if action == "cancel":
             # Keep turn_start: the user's next message refines this same request.
             return Command(goto=END, update={"messages": [AIMessage("Okay, nothing booked. What should I change?")],
                                              "status": "cancelled"})
         options = {o["offer_id"]: o for o in state["ranked"][:MAX_OPTIONS]}
-        chosen = options.get((decision or {}).get("offer_id"))
+        chosen = options.get(decision.get("offer_id"))
         if action != "approve" or chosen is None:  # never trust an id the user/LLM sends (RULES.md #12)
             return Command(goto="approval", update={"approval_error": "Please pick one of the listed flights."})
         # Deterministic per approval, so any retry/resume of the book step reuses it (RULES.md #9).
@@ -158,8 +159,8 @@ def build_graph(checkpointer, pool: AsyncConnectionPool):
         offer = FlightOffer.model_validate(state["selected"])
         user_id = config["configurable"].get("user_id", "demo-user")
         ref = await sandbox.confirm(pool, offer, user_id, state["booking_key"])
-        text = (f"Booked (DEMO, no real ticket or payment). PNR **{ref}**\n{_offer_line(offer)}\n"
-                f"{offer.departs_at:%a %d %b %Y}")
+        text = (f"Booked (DEMO, no real ticket or payment). PNR **{ref}**\n\n"
+                f"{_offer_line(offer)}\n\n{offer.departs_at:%a %d %b %Y}")
         return {**_done(state, text, "booked"), "booking_ref": ref}
 
     g = StateGraph(TripState)

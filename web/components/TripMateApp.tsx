@@ -1,0 +1,56 @@
+"use client";
+
+import { CopilotChat, CopilotKit, useInterrupt } from "@copilotkit/react-core/v2";
+import "@copilotkit/react-core/v2/styles.css";
+import { useSyncExternalStore } from "react";
+import { ApprovalCard, type ApprovalPayload } from "@/components/ApprovalCard";
+
+const noop = () => () => {};
+
+function ApprovalInterrupt() {
+  useInterrupt({
+    render: ({ interrupt, resolve, cancel }) => {
+      // The LangGraph interrupt payload travels in metadata.langgraph.raw (ag-ui-langgraph mapping).
+      const payload = (interrupt?.metadata as { langgraph?: { raw?: ApprovalPayload } } | undefined)?.langgraph?.raw;
+      if (!payload || payload.type !== "approve_flight") return <></>;
+      return (
+        <ApprovalCard
+          key={interrupt?.id}
+          payload={payload}
+          onApprove={(offerId) => resolve({ action: "approve", offer_id: offerId })}
+          onCancel={() => cancel()}
+        />
+      );
+    },
+  });
+  return null;
+}
+
+export function TripMateApp() {
+  // CopilotKit makes random ids on render: mount client-side only so nothing random is prerendered.
+  const mounted = useSyncExternalStore(noop, () => true, () => false);
+  if (!mounted) return <p className="p-4 text-sm">Loading TripMate…</p>;
+  return (
+    <CopilotKit runtimeUrl="/api/copilotkit">
+      <div className="flex h-dvh flex-col bg-zinc-50 dark:bg-zinc-950">
+        <div role="status" className="bg-amber-400 px-4 py-1.5 text-center text-sm font-medium text-amber-950">
+          DEMO MODE: no real tickets, no real money
+        </div>
+        <header className="border-b border-zinc-200 bg-white px-4 py-3 dark:border-zinc-800 dark:bg-zinc-900">
+          <h1 className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">TripMate</h1>
+          <p className="text-sm text-zinc-600 dark:text-zinc-400">Search and book flights by chatting.</p>
+        </header>
+        <main className="mx-auto flex w-full max-w-3xl min-h-0 flex-1 flex-col px-4">
+          <ApprovalInterrupt />
+          <CopilotChat
+            className="min-h-0 flex-1"
+            labels={{
+              chatInputPlaceholder:
+                "e.g. Book the cheapest morning flight from Mumbai to Delhi on 15 December under ₹6,000",
+            }}
+          />
+        </main>
+      </div>
+    </CopilotKit>
+  );
+}
