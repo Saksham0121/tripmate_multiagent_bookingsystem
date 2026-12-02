@@ -52,3 +52,16 @@ def check_untrusted(text: str | None) -> list[str]:
 def escape_for_prompt(text: str) -> str:
     """Data placed inside our delimited prompt sections can't open or close a section."""
     return text.replace("<", "‹").replace(">", "›")
+
+
+# --- LLM output checks (P4.2) ---
+_NUMBER = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?")
+
+
+def _numbers(text: str) -> set[str]:
+    return {n.replace(",", "").rstrip(".") for n in _NUMBER.findall(text)}
+
+
+def numbers_supported(answer: str, sources: list[str]) -> bool:
+    """Every amount, percentage, day count and section id in `answer` appears in the sources it was written from."""
+    return _numbers(answer) <= set().union(*(_numbers(s) for s in sources)) if sources else not _numbers(answer)

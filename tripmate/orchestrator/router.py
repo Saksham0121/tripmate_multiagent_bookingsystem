@@ -22,6 +22,8 @@ NEEDS_FLIGHTS = {"search_flights", "book_flight", "book_round_trip", "book_multi
                  "book_package"}
 NEEDS_HOTELS = {"search_hotels", "book_hotel", "book_package"}
 IATA = re.compile(r"^[A-Z]{3}$")
+BOOKING_REF = re.compile(r"^DEMO-[A-Z0-9]{6}$")  # anything else the LLM writes is dropped (P4.2)
+MAX_PICK = 5  # options shown per item
 MAX_FLEX_DAYS = 2  # fare questions: at most 5 dates (SerpApi quota)
 
 
@@ -172,14 +174,14 @@ async def route(text: str, today: date) -> TripRequest:
         passengers=max(1, out.passengers),
         total_budget=Money.from_rupees(out.total_budget_inr) if out.total_budget_inr else None,
         sort_by=out.sort_by,
-        booking_ref=out.booking_ref,
+        booking_ref=out.booking_ref if out.booking_ref and BOOKING_REF.match(out.booking_ref.upper()) else None,
         question=out.question,
         preferences=[Preference(text=p.text, hints=PreferenceHints(
             preferred_airlines=[a.upper() for a in p.preferred_airlines_iata], avoid_red_eye=p.avoid_red_eye,
             time_window=p.time_window, hotel_min_stars=p.hotel_min_stars, hotel_extras=list(p.hotel_extras)))
             for p in out.preferences if p.text],
         sub_requests=[s for s in out.sub_requests if s.strip()] if len(out.sub_requests) > 1 else [],
-        pick_option=out.pick_option,
+        pick_option=out.pick_option if out.pick_option and 1 <= out.pick_option <= MAX_PICK else None,
     )
     req.missing_fields = missing_fields(req, today)
     return req

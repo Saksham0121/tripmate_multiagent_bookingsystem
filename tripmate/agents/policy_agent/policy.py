@@ -14,6 +14,7 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 from pydantic import BaseModel
 
+from tripmate.shared import guards, metrics
 from tripmate.shared.embeddings import embed, vector_literal
 from tripmate.shared.llm import structured_call
 from tripmate.shared.schemas import Money
@@ -183,6 +184,16 @@ async def _index(pool: AsyncConnectionPool, doc: str) -> str:
     return version
 
 
+def _quote_answer(ans: PolicyAnswer, chunks: list[Chunk]) -> PolicyAnswer:
+    """Template fallback: quote the cited section instead of the LLM's wording."""
+    by_id = {c.section_id: c for c in chunks}
+    cited = next((by_id[s] for s in map(_sec, ans.section_ids) if s in by_id), chunks[0] if chunks else None)
+    if cited is None:
+        return PolicyAnswer(covered=False, answer="", section_ids=[])
+    body = cited.content.split("\n", 1)[-1]
+    return PolicyAnswer(covered=True, answer=f"The policy says: \"{body[:400]}\"", section_ids=[cited.section_id])
+
+
 async def answer_question(pool: AsyncConnectionPool, question: str, doc: str | None = None) -> tuple[str, list[str]]:
     doc = doc if doc is not None else POLICY_PATH.read_text()
     version = await _index(pool, doc)
@@ -193,6 +204,12 @@ async def answer_question(pool: AsyncConnectionPool, question: str, doc: str | N
                ORDER BY embedding <=> %s::vector LIMIT %s""", (POLICY_ID, version, vector_literal(q), TOP_K))).fetchall()
     chunks = [Chunk.model_validate(r) for r in rows]
     ans = await _answer(question, chunks)
+    sources = [c.content for c in chunks]
+    if ans.covered and not guards.numbers_supported(ans.answer, sources):  # a number the sections don't contain
+        await metrics.inc("llm_answer_rejected_total", reason="unsupported_number")
+        ans = await _answer(f"{question}\n(Use only numbers that appear in the sections, exactly as written.)", chunks)
+        if ans.covered and not guards.numbers_supported(ans.answer, sources):
+            ans = _quote_answer(ans, chunks)
     retrieved = {c.section_id: c.section_path.rsplit(" › ", 1)[-1] for c in chunks}
     cites = [s for s in dict.fromkeys(map(_sec, ans.section_ids)) if s in retrieved]  # never cite what wasn't retrieved
     if not ans.covered or not cites:
