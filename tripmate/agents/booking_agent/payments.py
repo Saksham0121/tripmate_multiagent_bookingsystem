@@ -41,7 +41,8 @@ async def payment_for(pool: AsyncConnectionPool, booking_key: str) -> dict | Non
         return await (await conn.execute("SELECT * FROM payments WHERE booking_key=%s", (booking_key,))).fetchone()
 
 
-async def create_order(pool: AsyncConnectionPool, amount: Money, booking_key: str, user_id: str) -> dict:
+async def create_order(pool: AsyncConnectionPool, amount: Money, booking_key: str, user_id: str,
+                       thread_id: str | None = None) -> dict:
     """One order per approval: the receipt is derived from the booking key, so retries reuse it."""
     receipt = booking_key[:40]  # Razorpay's receipt limit
     existing = await payment_for(pool, booking_key)
@@ -51,10 +52,11 @@ async def create_order(pool: AsyncConnectionPool, amount: Money, booking_key: st
     order = await gateway().create_order(pool, amount, receipt)
     async with pool.connection() as conn:
         await conn.execute(
-            """INSERT INTO payments (order_id, receipt, booking_key, user_id, provider, amount_minor, currency, status)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, 'CREATED') ON CONFLICT (receipt) DO NOTHING""",
+            """INSERT INTO payments (order_id, receipt, booking_key, user_id, provider, amount_minor, currency, status,
+                                     thread_id)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, 'CREATED', %s) ON CONFLICT (receipt) DO NOTHING""",
             (order["id"], receipt, booking_key, user_id, get_settings().payment_provider, order["amount"],
-             order["currency"]))
+             order["currency"], thread_id))
     return {"order_id": order["id"], "amount": order["amount"], "currency": order["currency"], "status": "CREATED"}
 
 

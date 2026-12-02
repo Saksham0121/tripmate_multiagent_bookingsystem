@@ -49,7 +49,8 @@ def app(pool, url: str):
         return {"payment": {k: row[k] for k in ("order_id", "payment_id", "status")} if row else None}
 
     async def create_order(inp, ctx):
-        return await payments.create_order(pool, Money.model_validate(inp["amount"]), inp["booking_key"], _user(ctx))
+        return await payments.create_order(pool, Money.model_validate(inp["amount"]), inp["booking_key"], _user(ctx),
+                                           inp.get("thread_id"))
 
     async def confirm_payment(inp, ctx):
         pid = await payments.confirm_payment(pool, inp["order_id"], Money.model_validate(inp["amount"]), inp["result"])

@@ -71,6 +71,11 @@ CREATE TABLE IF NOT EXISTS payments (
     created_at     timestamptz NOT NULL DEFAULT now(),
     updated_at     timestamptz NOT NULL DEFAULT now()
 );
+-- P4.8 sweeper: which thread a payment belongs to, and its recovery bookkeeping
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS thread_id text;
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS sweep_attempts int NOT NULL DEFAULT 0;
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS sweep_done boolean NOT NULL DEFAULT false;
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS sweep_checked_at timestamptz;
 CREATE TABLE IF NOT EXISTS refunds (
     idempotency_key text PRIMARY KEY,
     payment_id      text NOT NULL,

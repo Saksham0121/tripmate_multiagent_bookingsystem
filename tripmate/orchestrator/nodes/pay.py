@@ -20,7 +20,8 @@ def make_payment(agents):
         if amount.amount_minor == 0:  # e.g. a change to a cheaper flight: nothing to charge
             return Command(goto="book")
         # Safe before interrupt(): this node re-runs on resume, and create_order is idempotent per booking key.
-        order = await agents.call("create_order", {"amount": amount.model_dump(), "booking_key": key}, user_id=user_id)
+        order = await agents.call("create_order", {"amount": amount.model_dump(), "booking_key": key,
+                                                   "thread_id": config["configurable"]["thread_id"]}, user_id=user_id)
         result = interrupt({
             "type": "payment", "provider": "sandbox", "mode": "demo",
             "order_id": order["order_id"], "amount": amount.model_dump(),

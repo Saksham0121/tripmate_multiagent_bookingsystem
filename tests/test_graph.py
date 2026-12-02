@@ -70,7 +70,7 @@ def fakes(monkeypatch):
     async def no_payment(pool, key):
         return calls["paid"].get(key)
 
-    async def fake_order(pool, amount, key, user_id):
+    async def fake_order(pool, amount, key, user_id, thread_id=None):
         calls["orders"].append(key)
         return {"order_id": f"order_{len(calls['orders'])}", "amount": amount.amount_minor, "currency": "INR"}
 

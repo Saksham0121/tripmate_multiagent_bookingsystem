@@ -35,6 +35,7 @@ class Settings(BaseSettings):
     tripmate_public_api_url: str = "http://localhost:8765"
     agent_jwt_secret: str = ""  # signs agent-to-agent tokens (HS256); 32+ chars
     agent_card_urls: str = ""   # comma-separated agent base URLs; empty = run every agent in-process (tests/dev)
+    run_sweeper: bool = True  # resume threads stuck after payment capture / mid-compensation (P4.8; off in tests)
     run_event_worker: bool = True  # outbox relay + notification consumer inside the API process (off in tests)
 
     redis_prefix: str = "tm:"  # every Phase 4 Redis key (metrics, breakers, limits, scenarios); tests use "test:"

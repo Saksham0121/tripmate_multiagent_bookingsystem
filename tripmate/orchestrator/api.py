@@ -18,7 +18,7 @@ from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from pydantic import BaseModel
 
 from tripmate.agents.booking_agent import payments, sandbox_pay
-from tripmate.orchestrator import events
+from tripmate.orchestrator import events, sweeper
 from tripmate.orchestrator.agents import directory
 from tripmate.orchestrator.graph import build_graph
 from tripmate.shared import metrics, resilience, scenarios
@@ -59,11 +59,13 @@ async def lifespan(app: FastAPI):
         enable_legacy_on_interrupt_event=False,
     ))
     worker = asyncio.create_task(events.run_forever(pool, settings.redis_url)) if settings.run_event_worker else None
+    sweeper_task = asyncio.create_task(sweeper.run_forever(pool, graph)) if settings.run_sweeper else None
     yield
-    if worker:
-        worker.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await worker
+    for task in (worker, sweeper_task):
+        if task:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
     await pool.close()
 
 
