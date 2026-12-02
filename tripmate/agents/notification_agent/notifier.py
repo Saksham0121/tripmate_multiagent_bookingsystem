@@ -51,6 +51,8 @@ async def send_email(to: str, subject: str, text: str, idempotency_key: str) -> 
         raise EmailError(f"Resend {res.status_code}")  # transient: redelivered later
     if res.status_code >= 400:  # e.g. test sender to a non-owner address: retrying won't help
         log.warning("Resend refused email (%s)", res.status_code)  # body can contain addresses (RULES.md #20)
+    else:
+        log.info("email accepted by Resend (id %s)", res.json().get("id"))
 
 
 async def _email_of(pool: AsyncConnectionPool, user_id: str) -> str | None:
