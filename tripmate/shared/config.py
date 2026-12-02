@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     tripmate_mode: Literal["demo", "live"] = "demo"
 
     groq_api_key: str = ""
+    groq_api_key_2: str = ""  # optional second Groq key: used when the first is rate-limited or failing
     gemini_api_key: str = ""
     serpapi_api_key: str = ""
     razorpay_key_id: str = ""

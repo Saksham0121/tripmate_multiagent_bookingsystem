@@ -122,7 +122,7 @@ async def test_rate_limited_llm_call_is_counted(fresh_metrics, monkeypatch):
 
     async def ok(*a):
         return Out(city="DEL")
-    monkeypatch.setattr(llm, "_providers", lambda: [(limited, llm.get_settings().llm_primary_model), (ok, "gemini")])
+    monkeypatch.setattr(llm, "_providers", lambda: [("groq", limited, llm.get_settings().llm_primary_model), ("gemini", ok, "gemini")])
     assert (await llm.structured_call(Out, "s", "u")).city == "DEL"
     c = (await metrics.snapshot())["counters"]
     assert c["llm_calls_total{outcome=rate_limited,provider=groq}"] == 1 and c["llm_calls_total{outcome=ok,provider=gemini}"] == 1

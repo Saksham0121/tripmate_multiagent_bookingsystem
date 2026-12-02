@@ -124,7 +124,7 @@ async def test_groq_breaker_open_goes_straight_to_gemini(monkeypatch):
     await b.reset()
     for _ in range(5):
         await fail(b)
-    monkeypatch.setattr(llm, "_providers", lambda: [(groq, llm.get_settings().llm_primary_model), (gemini, "g")])
+    monkeypatch.setattr(llm, "_providers", lambda: [("groq", groq, llm.get_settings().llm_primary_model), ("gemini", gemini, "g")])
     try:
         assert (await llm.structured_call(Out, "s", "u")).city == "DEL" and called == ["gemini"]
     finally:
