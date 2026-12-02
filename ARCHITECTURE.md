@@ -152,7 +152,7 @@ Security in the UI: cards are rendered from validated JSON by fixed components, 
 
 ```mermaid
 flowchart TB
-    U[Browser: Next.js + CopilotKit] -->|AG-UI over SSE<br/>Auth.js session| API[FastAPI Gateway<br/>auth, rate limit, thread_id]
+    U[Browser: Next.js + CopilotKit] -->|AG-UI over SSE<br/>Better Auth session| API[FastAPI Gateway<br/>auth, rate limit, thread_id]
     U -->|card/UPI, direct| RZC[Razorpay Checkout]
     API --> ORCH
 
