@@ -56,7 +56,7 @@ async def structured_call[T: BaseModel](model_cls: type[T], system: str, user: s
     for call, model in _providers():
         try:
             return await call(model_cls, system, user, model)
-        except Exception as e:  # provider down, rate-limited or invalid output: try the next one
+        except Exception as e:  # noqa: BLE001 - provider down, rate-limited or invalid output: try the next one
             log.warning("LLM %s failed: %s", model, e)
             errors.append(f"{model}: {e}")
     raise LLMUnavailableError("; ".join(errors))

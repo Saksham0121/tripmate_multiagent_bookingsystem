@@ -12,8 +12,8 @@ EXAMPLE = ("Book the cheapest morning flight from Mumbai to Delhi on 15 December
 
 
 def out(**flight):
-    base = dict(origin_iata="BOM", destination_iata="DEL", depart_date="2026-12-15", time_window="morning",
-                max_stops=0, budget_inr=6000, preferred_airlines_iata=["6E", "AI"], cabin="economy")
+    base = {"origin_iata": "BOM", "destination_iata": "DEL", "depart_date": "2026-12-15", "time_window": "morning",
+                "max_stops": 0, "budget_inr": 6000, "preferred_airlines_iata": ["6E", "AI"], "cabin": "economy"}
     base.update(flight)
     return RouterOutput(request_type="book_flight", flights=[RouterFlight(**base)], passengers=1,
                         sort_by="price", booking_ref=None, question=None)

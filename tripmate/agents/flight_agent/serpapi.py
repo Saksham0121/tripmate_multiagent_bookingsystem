@@ -75,7 +75,7 @@ async def _cache_get(key: str) -> dict | None:
     try:
         v = await _redis().get(key)
         return json.loads(v) if v else None
-    except Exception as e:  # cache is an optimisation; never fail a search because Redis is down
+    except Exception as e:  # noqa: BLE001 - cache is an optimisation; never fail a search because Redis is down
         log.warning("cache get failed: %s", e)
         return None
 
@@ -83,7 +83,7 @@ async def _cache_get(key: str) -> dict | None:
 async def _cache_set(key: str, value: dict) -> None:
     try:
         await _redis().set(key, json.dumps(value), ex=CACHE_TTL_S)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - cache must never fail a search
         log.warning("cache set failed: %s", e)
 
 

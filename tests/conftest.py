@@ -9,7 +9,7 @@ def _db_up() -> bool:
     try:
         psycopg.connect(get_settings().database_url, connect_timeout=2).close()
         return True
-    except Exception:
+    except Exception:  # noqa: BLE001 - any failure means "not reachable"
         return False
 
 
