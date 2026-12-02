@@ -3,9 +3,9 @@
 > Updated at the **end of every coding session** (RULES.md #4).
 > Newest session log entry goes on top. Task IDs refer to [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md).
 
-**Current phase:** Phase 1 ✅ complete → **Phase 2 planned** ([docs/plans/phase-2.md](docs/plans/phase-2.md)); waiting for Razorpay test keys + Resend key
+**Current phase:** Phase 2 🔨 in progress (5/12 tasks) — next needs Razorpay test keys (P2.5); P2.1 auth can go first
 **Mode:** demo (no real bookings, no real money)
-**Last updated:** 2026-12-02 (session 1)
+**Last updated:** 2026-12-02 (session 3)
 
 ---
 
@@ -15,7 +15,7 @@
 |---|---|---|---|---|
 | 0. Design | ✅ Done | — | — | ARCHITECTURE.md, COMPONENTS.md |
 | 1. Foundation + flight booking slice | ✅ Done | 13 / 13 | 7 / 7 | [docs/plans/phase-1.md](docs/plans/phase-1.md) |
-| 2. Full booking engine | ⏳ Not started (plan ready) | 0 / 12 | 0 / 6 | [docs/plans/phase-2.md](docs/plans/phase-2.md) |
+| 2. Full booking engine | 🔨 In progress | 5 / 12 | 0 / 6 | [docs/plans/phase-2.md](docs/plans/phase-2.md) |
 | 3. Memory, policy and A2A | ⏳ Not started | 0 / 11 | 0 / 6 | — |
 | 4. Hardening and interview demo | ⏳ Not started | 0 / 10 | 0 / 5 | — |
 
@@ -41,13 +41,13 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 - [x] P1.13 Tracing v1 (Langfuse Cloud, EU)
 
 ### Phase 2: Full booking engine
-- [ ] P2.0 Test database + fixtures
+- [x] P2.0 Test database + fixtures
 - [ ] P2.1 User auth (Better Auth) + thread ownership
-- [ ] P2.2 Hotel Agent (SerpApi Hotels)
-- [ ] P2.3 Price / Budget Agent
-- [ ] P2.4 Multi-item graph
+- [x] P2.2 Hotel Agent (SerpApi Hotels)
+- [x] P2.3 Price / Budget Agent
+- [x] P2.4 Multi-item graph
 - [ ] P2.5 Razorpay test payments
-- [ ] P2.6 Booking Agent (hotels, change, cancel)
+- [x] P2.6 Booking Agent (hotels, change, cancel)
 - [ ] P2.7 Saga + reprice
 - [ ] P2.8 Manage bookings paths
 - [ ] P2.9 Notifications (outbox → Redis Stream → bell + email)
@@ -103,6 +103,11 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 | 2026-12-02 | Payment confirmation = signature check + Razorpay payment fetch; webhook endpoint built and tested with signed fixtures | Razorpay can't deliver webhooks to localhost and tunnels are often blocked |
 | 2026-12-02 | Razorpay via `httpx` (4 calls), no SDK | The official SDK is synchronous `requests`; RULES #24 |
 | 2026-12-02 | Phase 2 supports flight date changes only; hotel change = cancel + rebook | Keeps scope; hotel change rarely differs from cancel + rebook |
+| 2026-12-02 | Hotel radius relaxation re-filters the same search results (5 → 10 → 20 km, max 2 rounds) instead of re-searching | SerpApi's hotel query has no radius; re-filtering costs no quota and is still a bounded loop with `retry_count` |
+| 2026-12-02 | Listings without coordinates are excluded when "near" is a known place | We can't claim a hotel is near the airport without knowing where it is (found by a test) |
+| 2026-12-02 | One shared SerpApi client (fetch + cache + errors) for flights and hotels | Avoid duplicating the same 40 lines |
+| 2026-12-02 | Change quote: net = fare difference + ₹2,500 fee; pay max(0, net), refund max(0, −net) | Corrects the plan's rule, which said a slightly cheaper flight costs nothing to change |
+| 2026-12-02 | Every booking state change writes its outbox event in the same DB transaction; event id = uuid5(type + idempotency key) | No booking without notification, no duplicate events on retry |
 | 2026-12-02 | CopilotKit runtime telemetry disabled (`COPILOTKIT_TELEMETRY_DISABLED=true` in `web/.env.local`) | Privacy; nothing leaves the machine unasked |
 
 ## Blockers / open questions
@@ -115,8 +120,10 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 - [x] Docker running; `uv` 0.13 installed via Homebrew; Python 3.13.5.
 - [x] Langfuse: Cloud free tier, EU region (`https://cloud.langfuse.com`), keys in `.env`. Rotate the secret key later (pasted into chat).
 - Note: Langfuse Cloud removed the v1 `GET /api/public/traces` endpoint on 2026-11-16; read traces with `GET /api/public/v2/observations` (group rows by `traceId`).
-- [ ] DB tests write into the dev database (rows with user `u1`/`demo-user`). Shortcut; move tests to a separate `tripmate_test` database in Phase 2.
-- 3 of 250 SerpApi searches used this month (2 fixtures + 1 live UI run; later runs hit the Redis cache).
+- [x] Tests use their own `tripmate_test` database (P2.0). Old test rows from Phase 1 (user `u1`) remain in the dev DB; harmless, delete if wanted.
+- About 8 of 250 SerpApi searches used this month (5 fixtures + live UI runs; repeats hit the Redis cache).
+- [x] Resend key works. Domain `sakshamsahu.me` shows verification **failed** in Resend, so emails send from Resend's test sender to the account owner's address only.
+- [ ] **Razorpay test keys** (Key ID `rzp_test_…` + Secret): owner will provide later. Blocks P2.5, the payment part of P2.7/P2.8, and the payment exit criterion.
 - Keys are stored only in `.env` (permissions 600, git-ignored). Rotate them later since they were pasted into chat.
 
 ---
@@ -145,6 +152,14 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 **Tests:** none run (planning only).
 **Blockers:** Razorpay test Key ID + Secret; Resend API key.
 **Next:** P2.0 (test DB + fixtures), then P2.2/P2.3.
+
+### 2026-12-02: Session 3 (Phase 2)
+**Done:** P2.0 (test DB `tripmate_test`, fixture recorder, 3 more SerpApi fixtures + Frankfurter), P2.2 (hotel agent, airport geo, shared SerpApi client, hotel ranking), P2.3 (FX, totals, budget report, refund/change quotes), P2.4 (router learns hotels/total budget/flex days; parallel `Send` search per item; bounded hotel radius relax; fare questions; one trip approval card in API + UI; ordered booking), P2.6 (sandbox: hotels, cancel, change, per-user reads, transactional outbox, failure hook).
+**Tests:** `uv run pytest -q` → 98 passed; `pytest -m live` router tests → 2 passed (real LLM classifies the full interview sentence as `book_package` with hotel near DEL, 15 Dec, 1 night); ruff + web tsc/eslint clean.
+**Verified in browser:** full interview sentence → one approval card (5 flights over budget by ₹584 + 5 hotels near DEL with distances) → approve → flight `DEMO-225OMH` then hotel `DEMO-1SRNO5`.
+**Found by tests:** listings without GPS were treated as "near"; fixed. Plan's change-fee rule was wrong; fixed.
+**Blockers:** Razorpay test keys.
+**Next:** P2.1 (Better Auth + thread ownership) — doesn't need Razorpay; then P2.5 when keys arrive.
 
 <!-- Template, copy for each session, newest on top:
 ### YYYY-MM-DD: Session N (Phase X)
