@@ -2,7 +2,9 @@
 
 import { CopilotChat, CopilotKit, useInterrupt } from "@copilotkit/react-core/v2";
 import "@copilotkit/react-core/v2/styles.css";
+import { useRouter } from "next/navigation";
 import { useSyncExternalStore } from "react";
+import { authClient } from "@/lib/auth-client";
 import { ApprovalCard, type ApprovalPayload } from "@/components/ApprovalCard";
 import { PartialFailureCard, type PartialFailurePayload } from "@/components/PartialFailureCard";
 import { PaymentStep, type PaymentPayload } from "@/components/PaymentStep";
@@ -37,7 +39,8 @@ function ApprovalInterrupt() {
   return null;
 }
 
-export function TripMateApp() {
+export function TripMateApp({ userName }: { userName: string }) {
+  const router = useRouter();
   // CopilotKit makes random ids on render: mount client-side only so nothing random is prerendered.
   const mounted = useSyncExternalStore(noop, () => true, () => false);
   if (!mounted) return <p className="p-4 text-sm">Loading TripMate…</p>;
@@ -48,8 +51,25 @@ export function TripMateApp() {
           DEMO MODE: no real tickets, no real money
         </div>
         <header className="border-b border-zinc-200 bg-white px-4 py-3 dark:border-zinc-800 dark:bg-zinc-900">
-          <h1 className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">TripMate</h1>
-          <p className="text-sm text-zinc-600 dark:text-zinc-400">Search and book flights and hotels by chatting.</p>
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h1 className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">TripMate</h1>
+              <p className="text-sm text-zinc-600 dark:text-zinc-400">Search and book flights and hotels by chatting.</p>
+            </div>
+            <div className="flex items-center gap-3 text-sm text-zinc-700 dark:text-zinc-300">
+              <span>{userName}</span>
+              <button
+                type="button"
+                onClick={async () => {
+                  await authClient.signOut();
+                  router.replace("/login");
+                }}
+                className="rounded-lg border border-zinc-300 px-3 py-1.5 hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
+              >
+                Sign out
+              </button>
+            </div>
+          </div>
         </header>
         <main className="mx-auto flex w-full max-w-3xl min-h-0 flex-1 flex-col px-4">
           <ApprovalInterrupt />

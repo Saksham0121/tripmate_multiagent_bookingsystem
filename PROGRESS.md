@@ -3,9 +3,9 @@
 > Updated at the **end of every coding session** (RULES.md #4).
 > Newest session log entry goes on top. Task IDs refer to [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md).
 
-**Current phase:** Phase 2 🔨 in progress (7/12 tasks, 3/6 exit criteria) — next: P2.1 auth, P2.8 manage bookings
+**Current phase:** Phase 2 🔨 in progress (8/12 tasks, 4/6 exit criteria) — next: P2.8 manage bookings, P2.9 notifications
 **Mode:** demo (no real bookings, no real money)
-**Last updated:** 2026-12-02 (session 5)
+**Last updated:** 2026-12-02 (session 6)
 
 ---
 
@@ -15,7 +15,7 @@
 |---|---|---|---|---|
 | 0. Design | ✅ Done | — | — | ARCHITECTURE.md, COMPONENTS.md |
 | 1. Foundation + flight booking slice | ✅ Done | 13 / 13 | 7 / 7 | [docs/plans/phase-1.md](docs/plans/phase-1.md) |
-| 2. Full booking engine | 🔨 In progress | 7 / 12 | 3 / 6 | [docs/plans/phase-2.md](docs/plans/phase-2.md) |
+| 2. Full booking engine | 🔨 In progress | 8 / 12 | 4 / 6 | [docs/plans/phase-2.md](docs/plans/phase-2.md) |
 | 3. Memory, policy and A2A | ⏳ Not started | 0 / 11 | 0 / 6 | — |
 | 4. Hardening and interview demo | ⏳ Not started | 0 / 10 | 0 / 5 | — |
 
@@ -42,7 +42,7 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 
 ### Phase 2: Full booking engine
 - [x] P2.0 Test database + fixtures
-- [ ] P2.1 User auth (Better Auth) + thread ownership
+- [x] P2.1 User auth (Better Auth) + thread ownership
 - [x] P2.2 Hotel Agent (SerpApi Hotels)
 - [x] P2.3 Price / Budget Agent
 - [x] P2.4 Multi-item graph
@@ -114,6 +114,10 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 | 2026-12-02 | Saga: stop at the first provider failure; if something is booked, ask (keep booked / cancel all); if nothing is booked, refund without asking; dismissing the question = keep booked | Ask before undo (ARCHITECTURE §10.2), but money for unbooked items always goes back |
 | 2026-12-02 | Cancel-all after a provider failure refunds the full price (no fare-rule fee) | The failure is ours, not the traveller's |
 | 2026-12-02 | `POST /demo/fail-next` demo switch (demo mode only) | Needed to show the saga live; the admin demo panel (P4.4) replaces it |
+| 2026-12-02 | Next.js → Python trust: Next verifies the Better Auth session and sends `Authorization: Bearer INTERNAL_API_TOKEN` + `x-tripmate-user`; Python rejects anything else (401) and refuses to start without a 32+ char token | The browser never talks to Python; the user id can't be forged from the browser |
+| 2026-12-02 | Own `/agent` FastAPI route (replaces `add_langgraph_fastapi_endpoint`) with thread ownership: first run stores `owner_id`, other users get 403 | The library endpoint has no auth hook; ownership is checked before any state is touched |
+| 2026-12-02 | Defence in depth for threads: CopilotKit `identifyUser` (runtime-level thread owner) **and** Python `owner_id` check | Verified: Bob → Alice's thread = 404 at Next.js and 403 at Python |
+| 2026-12-02 | Better Auth tables (`user`, `session`, `account`, `verification`) live in TripMate's Postgres; migrated by `npm run auth:migrate` (programmatic `getMigrations`) | One database; no extra CLI dependency |
 | 2026-12-02 | CopilotKit runtime telemetry disabled (`COPILOTKIT_TELEMETRY_DISABLED=true` in `web/.env.local`) | Privacy; nothing leaves the machine unasked |
 
 ## Blockers / open questions
@@ -181,6 +185,13 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 **Fixed:** saga message showed the internal id `stay1`; now the readable label.
 **Exit criteria met (3/6):** price rise → back to approval, no order; hotel failure → user asked, cancel all → flight cancelled + one refund per item; duplicate webhook processed once.
 **Next:** P2.1 (Better Auth + thread ownership), then P2.8 (manage bookings).
+
+### 2026-12-02: Session 6 (Phase 2, auth)
+**Done:** P2.1. Python: `shared/auth.py` (`verify_internal`), own authenticated `/agent` endpoint with thread ownership (router stores `owner_id`), auth on `/sandbox-pay/checkout` (own orders only) and `/demo/fail-next`; webhook stays signature-only; `/health` public. Web: Better Auth (email + password, Postgres), `/login` (sign in / create account), protected home page with name + Sign out, CopilotKit route with per-request `HttpAgent` carrying the verified user + `identifyUser`, protected checkout proxy. `web/.env.example`, README setup steps.
+**Tests:** `uv run pytest -q` → 133 passed. New `tests/test_api.py`: no/wrong token → 401; Bob on Alice's thread → 403 and checkpoint unchanged; checkout/demo endpoints need auth; checkout only for own order (404 otherwise); webhook still signature-checked; health public. Web tsc + eslint clean.
+**Verified:** `/` → 307 `/login` without session; chat route 401; Python 401. Browser: created test account Alice (credentials in git-ignored `web/.env.local`), booked `DEMO-K87NXA` → row owned by Alice's user id. Bob (second test account) running Alice's thread: Next.js/CopilotKit 404 "Thread not found"; Python directly with valid token + Bob's id: 403 "not your conversation"; Bob has 0 bookings.
+**Exit criteria (4/6):** + users can't resume each other's threads; booking reads/cancels are per-user (data layer tests; My Trips endpoint comes in P2.10).
+**Next:** P2.8 manage bookings (status, list, cancel, change flight date).
 
 <!-- Template, copy for each session, newest on top:
 ### YYYY-MM-DD: Session N (Phase X)
