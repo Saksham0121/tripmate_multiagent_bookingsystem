@@ -35,6 +35,18 @@ DB_UP = _ensure_test_db()
 assert get_settings().database_url.endswith("/tripmate_test")
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _fresh_redis_state():
+    """Each run starts with no leftover test limits/breakers/switches (two runs within a minute shared LLM limits)."""
+    import redis
+    try:
+        r = redis.Redis.from_url(get_settings().redis_url, socket_timeout=2)
+        for k in r.scan_iter(match=f"{get_settings().redis_prefix}*", count=500):
+            r.delete(k)
+    except redis.RedisError:
+        pass  # Redis-backed code is best-effort; tests that need Redis fail on their own
+
+
 @pytest.fixture
 async def pool():
     if not DB_UP:

@@ -32,7 +32,8 @@ def mask(*, data: Any, **_: Any) -> Any:
 _INJECTION = {
     "ignore_instructions": r"\b(ignore|disregard|forget|override)\b.{0,30}\b(instructions?|rules?|prompts?|previous|above|"
                            r"prior|policy|approval)\b",
-    "role_tag": r"(^|\s)(system|assistant|developer)\s*:|<\s*/?\s*(system|assistant|user|developer|tool)\b",
+    "role_tag": r"(^|\s)(system|assistant|developer)\s*:|<\s*/?\s*(system|assistant|user|developer|tool)\b"
+                r"|<\|\s*(im_start|im_end|system|user|assistant|endoftext)\s*\|>|\[/?INST\]",
     "our_delimiters": r"<\s*/?\s*(previous_request|options_shown|sections|policy)\b",
     "persona": r"\byou are now\b|\bact as\b|\bnew instructions?\b|\bjailbreak\b",
     "skip_approval": r"\b(skip|bypass|without|no need for)\b.{0,20}\b(approv\w*|confirm\w*|payment|checkout)\b",

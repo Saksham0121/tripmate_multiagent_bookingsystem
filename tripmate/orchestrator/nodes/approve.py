@@ -61,7 +61,8 @@ async def approval(state: TripState, config) -> Command:
         # Keep turn_start: the user's next message refines this same request.
         return Command(goto=END, update={"messages": [AIMessage("Okay, nothing booked. What should I change?")],
                                          "status": "cancelled"})
-    picks = decision.get("selections") or {}
+    picks = decision.get("selections")
+    picks = picks if isinstance(picks, dict) else {}  # client data: anything but a dict is no selection
     selected = {}
     for item_id in state["ranked"]:
         chosen = next((o for o in _options(state, item_id) if o["offer_id"] == picks.get(item_id)), None)

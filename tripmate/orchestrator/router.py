@@ -120,11 +120,15 @@ def _date(s: str | None) -> date | None:
         return None
 
 
+def _rupees(v: int | None) -> Money | None:
+    return Money.from_rupees(v) if v and v > 0 else None  # zero/negative budgets are not budgets
+
+
 def _flight(i: int, f: RouterFlight, flex: int) -> FlightItem:
     return FlightItem(
         item_id=f"leg{i}", origin=f.origin_iata, destination=f.destination_iata, depart_date=_date(f.depart_date),
         flexible_days=flex, time_window=f.time_window, max_stops=f.max_stops, cabin=f.cabin,
-        budget=Money.from_rupees(f.budget_inr) if f.budget_inr else None,
+        budget=_rupees(f.budget_inr),
         preferred_airlines=[a.upper() for a in f.preferred_airlines_iata],
     )
 
@@ -132,7 +136,7 @@ def _flight(i: int, f: RouterFlight, flex: int) -> FlightItem:
 def _hotel(i: int, h: RouterHotel) -> HotelItem:
     return HotelItem(
         item_id=f"stay{i}", near=h.near, check_in=_date(h.check_in), nights=h.nights or 0, min_stars=h.min_stars,
-        budget_per_night=Money.from_rupees(h.budget_per_night_inr) if h.budget_per_night_inr else None,
+        budget_per_night=_rupees(h.budget_per_night_inr),
         like_trip=h.like_trip,
     )
 
@@ -172,7 +176,7 @@ async def route(text: str, today: date) -> TripRequest:
         items=[_flight(i, f, flex) for i, f in enumerate(out.flights, 1)]
         + [_hotel(i, h) for i, h in enumerate(out.hotels, 1)],
         passengers=max(1, out.passengers),
-        total_budget=Money.from_rupees(out.total_budget_inr) if out.total_budget_inr else None,
+        total_budget=_rupees(out.total_budget_inr),
         sort_by=out.sort_by,
         booking_ref=out.booking_ref if out.booking_ref and BOOKING_REF.match(out.booking_ref.upper()) else None,
         question=out.question,

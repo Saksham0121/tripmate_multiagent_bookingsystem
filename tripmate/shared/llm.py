@@ -3,9 +3,10 @@
 Output is schema-enforced and Pydantic-validated (RULES.md #14). Callers never parse free text.
 """
 
+import asyncio
 import logging
+import weakref
 from collections.abc import Awaitable, Callable
-from functools import cache
 
 import openai
 from pydantic import BaseModel
@@ -27,10 +28,16 @@ class LLMUnavailableError(RuntimeError):
     pass
 
 
-@cache
+_clients: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, dict]" = weakref.WeakKeyDictionary()
+
+
 def _client(base_url: str, api_key: str):
-    # SDK retries 429/5xx with exponential backoff and honours Retry-After
-    return openai_client_cls()(base_url=base_url, api_key=api_key, max_retries=2, timeout=60)
+    """One client per event loop: its HTTP pool is bound to the loop that created it."""
+    per_loop = _clients.setdefault(asyncio.get_running_loop(), {})
+    if base_url not in per_loop:
+        # SDK retries 429/5xx with exponential backoff and honours Retry-After
+        per_loop[base_url] = openai_client_cls()(base_url=base_url, api_key=api_key, max_retries=2, timeout=60)
+    return per_loop[base_url]
 
 
 def _caller(base_url: str, api_key: str) -> Callable[..., Awaitable[BaseModel]]:
