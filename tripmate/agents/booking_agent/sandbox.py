@@ -16,6 +16,7 @@ from psycopg_pool import AsyncConnectionPool
 from tripmate.agents.price_agent.pricing import offer_price
 from tripmate.shared.config import get_settings
 from tripmate.shared.schemas import BookingView, FlightOffer, HotelOffer, Money
+from tripmate.shared.tracing import inject_trace_headers
 
 ALPHABET = string.ascii_uppercase + string.digits
 FAIL_NEXT: set[str] = set()  # kinds whose next confirm fails (tests now; demo scenario switches in P4.4)
@@ -53,6 +54,9 @@ def _view(row: dict) -> BookingView:
 
 async def _outbox(conn: AsyncConnection, event_type: str, key: str, user_id: str, payload: dict) -> None:
     event_id = uuid.uuid5(uuid.NAMESPACE_URL, f"tripmate:{event_type}:{key}")  # same key -> same event
+    trace_ctx: dict = {}
+    inject_trace_headers(trace_ctx)  # the notification later joins this request's trace
+    payload = {**payload, "trace": trace_ctx}
     await conn.execute(
         """INSERT INTO outbox (event_id, type, user_id, payload) VALUES (%s, %s, %s, %s)
            ON CONFLICT (event_id) DO NOTHING""",

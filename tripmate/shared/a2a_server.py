@@ -37,6 +37,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 
 from tripmate.shared.agent_auth import AuthError, verify
+from tripmate.shared.tracing import agent_span
 
 RPC_PATH = "/a2a"
 SKILL_HEADER = "x-tripmate-skill"
@@ -144,6 +145,8 @@ def token_check(name: str, scopes: dict[str, str], rpc_path: str = RPC_PATH):
                 verify(request.headers.get("authorization"), name, scope)
             except AuthError as e:
                 return JSONResponse({"error": e.detail}, status_code=e.status)
+            with agent_span(f"agent.{name}.{request.headers[SKILL_HEADER]}", dict(request.headers)):
+                return await call_next(request)
         return await call_next(request)
     return authenticate
 

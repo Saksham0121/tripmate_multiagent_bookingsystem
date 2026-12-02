@@ -1,6 +1,17 @@
-"""Langfuse tracing. Off unless init_tracing() runs with LANGFUSE_* keys (the API does; tests don't)."""
+"""Langfuse tracing. Off unless init_tracing() runs with LANGFUSE_* keys (the API does; tests don't).
+
+One request = one trace across all agents (ARCHITECTURE §10.6): the orchestrator opens a root span per run, every
+A2A call carries W3C `traceparent`, each agent opens its span as a child, and the trace context also travels inside
+outbox events so the asynchronous notification joins the same trace. With Langfuse on, spans go through its API
+(it only exports its own spans); without it they are plain OpenTelemetry spans (tests use an in-memory exporter).
+"""
+
+from contextlib import contextmanager
 
 from ag_ui_langgraph import LangGraphAgent
+from opentelemetry import context as otel_context
+from opentelemetry import trace
+from opentelemetry.propagate import extract, inject
 
 from tripmate.shared.config import get_settings
 
@@ -43,12 +54,40 @@ class TracedLangGraphAgent(LangGraphAgent):
         from langfuse import propagate_attributes
 
         user_id = (self.config.get("configurable") or {}).get("user_id")
-        with propagate_attributes(session_id=input.thread_id, user_id=user_id, trace_name="tripmate"):
+        with propagate_attributes(session_id=input.thread_id, user_id=user_id, trace_name="tripmate"), \
+                orchestrator_span("run"):
             async for event in super().run(input):
                 yield event
 
 
-def inject_trace_headers(headers: dict) -> None:
-    """W3C `traceparent` of the current span, so the called agent continues the same trace (no-op without one)."""
-    from opentelemetry.propagate import inject
-    inject(headers)
+def inject_trace_headers(carrier: dict) -> None:
+    """W3C `traceparent` of the current span, so the callee continues the same trace (no-op without one)."""
+    inject(carrier)
+
+
+@contextmanager
+def _span(name: str):
+    if _enabled:
+        from langfuse import get_client
+        with get_client().start_as_current_observation(name=name, as_type="span"):
+            yield
+    else:
+        with trace.get_tracer("tripmate.agents").start_as_current_span(name):
+            yield
+
+
+@contextmanager
+def orchestrator_span(run: str):
+    with _span(f"agent.orchestrator.{run}"):
+        yield
+
+
+@contextmanager
+def agent_span(name: str, carrier: dict | None):
+    """Span `name` as a child of the trace in `carrier` (HTTP headers or an event's trace field)."""
+    token = otel_context.attach(extract(carrier or {}))
+    try:
+        with _span(name):
+            yield
+    finally:
+        otel_context.detach(token)

@@ -13,6 +13,7 @@ import redis.asyncio as aioredis
 from psycopg_pool import AsyncConnectionPool
 
 from tripmate.agents.notification_agent import notifier
+from tripmate.shared.tracing import agent_span
 
 STREAM = "trip.events"
 GROUP = "notifier"
@@ -42,8 +43,10 @@ async def ensure_group(r: aioredis.Redis) -> None:
 
 
 async def _handle(pool, r, msg_id, fields) -> bool:
+    event = json.loads(fields["event"])
     try:
-        await notifier.handle_event(pool, json.loads(fields["event"]))
+        with agent_span("agent.notification-agent.handle_event", (event.get("payload") or {}).get("trace")):
+            await notifier.handle_event(pool, event)
     except Exception:  # leave it pending; it is re-claimed and retried later
         log.exception("event %s not handled yet", msg_id)
         return False
