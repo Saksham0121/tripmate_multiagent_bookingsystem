@@ -9,6 +9,7 @@ from langgraph.types import Command, interrupt
 from tripmate.agents.booking_agent import sandbox
 from tripmate.agents.price_agent import pricing
 from tripmate.orchestrator.nodes.common import MAX_OPTIONS, item_label, offer_of, request_of
+from tripmate.orchestrator.nodes.manage import quote_for
 from tripmate.orchestrator.state import TripState
 
 
@@ -24,8 +25,13 @@ def _card(state: TripState) -> dict:
         "item_budget": (i.budget if i.kind == "flight" else i.budget_per_night) and
         (i.budget if i.kind == "flight" else i.budget_per_night).model_dump(),
     } for i in req.items]
+    target = state.get("target_booking") if req.request_type == "modify_booking" else None
     return {
         "type": "approve_trip",
+        # Change of an existing flight: what each option costs or refunds compared with the booked one.
+        "change": target and {"booking": target, "quotes": {
+            o["offer_id"]: quote_for(target, o).model_dump(mode="json")
+            for i in items for o in i["options"]}},
         "mode": "demo",
         "items": items,
         "passengers": req.passengers,
@@ -54,6 +60,8 @@ async def approval(state: TripState, config) -> Command:
         selected[item_id] = chosen
     req = request_of(state)
     total = pricing.trip_total({k: offer_of(v) for k, v in selected.items()}, req.passengers)
+    if req.request_type == "modify_booking":  # a change charges only what is due (fee + fare difference)
+        total = quote_for(state["target_booking"], selected["leg1"]).to_pay
     # Deterministic per approval, so any retry/resume of booking reuses it (RULES.md #9).
     ids = "|".join(f"{k}={v['offer_id']}" for k, v in sorted(selected.items()))
     key = hashlib.sha256(f"{config['configurable']['thread_id']}:{state.get('turn_start', 0)}:{ids}".encode())

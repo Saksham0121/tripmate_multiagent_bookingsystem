@@ -10,7 +10,9 @@ from tripmate.orchestrator.state import RESET, TripState
 
 SEARCH_ONLY = {"search_flights", "search_hotels", "fare_question"}
 BOOKING = {"book_flight", "book_round_trip", "book_multi_city", "book_hotel", "book_package"}
-SUPPORTED = SEARCH_ONLY | BOOKING
+READ_TRIPS = {"booking_status", "list_trips"}
+MANAGE = {"cancel_booking", "modify_booking"}
+SUPPORTED = SEARCH_ONLY | BOOKING | READ_TRIPS | MANAGE
 FIELD_NAMES = {"origin": "where you're flying from", "destination": "where you're flying to",
                "depart_date": "the travel date", "near": "where you'd like to stay",
                "check_in": "the check-in date", "nights": "how many nights"}
@@ -25,13 +27,18 @@ async def route(state: TripState, config) -> dict:
             "budget_report": {}, "relaxations_applied": [], "radius_km": {}, "retry_count": 0,
             "approval_error": None, "selected": {}, "approved_total": None, "booking_key": None,
             "booking_refs": {}, "payment": None, "payment_error": None, "failed_item": None,
-            "compensation": None, "compensations_done": [], "status": "routed"}
+            "compensation": None, "compensations_done": [], "target_booking": None, "cancel_refund": None,
+            "status": "routed"}
 
 
 def after_route(state: TripState) -> str:
     req = state["request"]
     if req["request_type"] not in SUPPORTED:
         return "unsupported"
+    if req["request_type"] in READ_TRIPS:
+        return "trips"
+    if req["request_type"] in MANAGE:  # the booking supplies route/date, so no missing-field check here
+        return "find_booking"
     return "clarify" if req["missing_fields"] else "search"
 
 
@@ -46,4 +53,5 @@ async def unsupported(state: TripState) -> dict:
     if state["request"]["request_type"] == "out_of_scope":
         return done(state, "I can help with booking flights and hotels. Where would you like to go?", "out_of_scope")
     return done(state, "That kind of request is coming in a later version of TripMate. Right now I can search and "
-                       "book flights (one-way, round trip, multi-city) and hotels, and compare dates.", "unsupported")
+                       "book flights (one-way, round trip, multi-city) and hotels, compare dates, and show, change or "
+                       "cancel your bookings.", "unsupported")

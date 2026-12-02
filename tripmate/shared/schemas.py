@@ -36,9 +36,9 @@ class Money(BaseModel, frozen=True):
         return Money(amount_minor=self.amount_minor + other.amount_minor, currency=self.currency)
 
     def display(self) -> str:
-        rupees, paise = divmod(self.amount_minor, 100)
+        rupees, paise = divmod(abs(self.amount_minor), 100)
         sym = "₹" if self.currency == "INR" else f"{self.currency} "
-        return f"{sym}{rupees:,}" + (f".{paise:02d}" if paise else "")
+        return ("-" if self.amount_minor < 0 else "") + f"{sym}{rupees:,}" + (f".{paise:02d}" if paise else "")
 
 
 class FlightItem(BaseModel):
@@ -110,6 +110,7 @@ class BookingView(BaseModel):
     refund: Money | None
     item: dict          # offer snapshot (FlightOffer / HotelOffer as JSON)
     created_at: datetime
+    payment_keys: list[str] = []  # booking keys of the payments that paid for it (a changed flight can have two)
 
 
 class FlightOffer(BaseModel):
@@ -125,3 +126,5 @@ class FlightOffer(BaseModel):
     stops: int
     duration_min: int
     price: Money
+    origin: str | None = None       # IATA; None in snapshots saved before P2.8
+    destination: str | None = None

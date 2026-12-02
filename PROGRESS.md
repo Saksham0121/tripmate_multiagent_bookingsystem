@@ -3,9 +3,9 @@
 > Updated at the **end of every coding session** (RULES.md #4).
 > Newest session log entry goes on top. Task IDs refer to [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md).
 
-**Current phase:** Phase 2 🔨 in progress (8/12 tasks, 4/6 exit criteria) — next: P2.8 manage bookings, P2.9 notifications
+**Current phase:** Phase 2 🔨 in progress (9/12 tasks, 4/6 exit criteria) — next: P2.9 notifications, P2.10 UI v2
 **Mode:** demo (no real bookings, no real money)
-**Last updated:** 2026-12-02 (session 6)
+**Last updated:** 2026-12-02 (session 7)
 
 ---
 
@@ -15,7 +15,7 @@
 |---|---|---|---|---|
 | 0. Design | ✅ Done | — | — | ARCHITECTURE.md, COMPONENTS.md |
 | 1. Foundation + flight booking slice | ✅ Done | 13 / 13 | 7 / 7 | [docs/plans/phase-1.md](docs/plans/phase-1.md) |
-| 2. Full booking engine | 🔨 In progress | 8 / 12 | 4 / 6 | [docs/plans/phase-2.md](docs/plans/phase-2.md) |
+| 2. Full booking engine | 🔨 In progress | 9 / 12 | 4 / 6 | [docs/plans/phase-2.md](docs/plans/phase-2.md) |
 | 3. Memory, policy and A2A | ⏳ Not started | 0 / 11 | 0 / 6 | — |
 | 4. Hardening and interview demo | ⏳ Not started | 0 / 10 | 0 / 5 | — |
 
@@ -49,7 +49,7 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 - [x] P2.5 Payments (simulated gateway; Razorpay adapter later)
 - [x] P2.6 Booking Agent (hotels, change, cancel)
 - [x] P2.7 Saga + reprice
-- [ ] P2.8 Manage bookings paths
+- [x] P2.8 Manage bookings paths
 - [ ] P2.9 Notifications (outbox → Redis Stream → bell + email)
 - [ ] P2.10 UI v2 (My Trips, payment, bell)
 - [ ] P2.11 Conversation tests per request type
@@ -118,6 +118,10 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 | 2026-12-02 | Own `/agent` FastAPI route (replaces `add_langgraph_fastapi_endpoint`) with thread ownership: first run stores `owner_id`, other users get 403 | The library endpoint has no auth hook; ownership is checked before any state is touched |
 | 2026-12-02 | Defence in depth for threads: CopilotKit `identifyUser` (runtime-level thread owner) **and** Python `owner_id` check | Verified: Bob → Alice's thread = 404 at Next.js and 403 at Python |
 | 2026-12-02 | Better Auth tables (`user`, `session`, `account`, `verification`) live in TripMate's Postgres; migrated by `npm run auth:migrate` (programmatic `getMigrations`) | One database; no extra CLI dependency |
+| 2026-12-02 | Flight date change reuses the booking path (search → approval with a change quote per option → reprice → payment only if something is due → `book` applies the change) | No second approval/payment flow to keep in sync; a cheaper change skips payment and refunds the difference |
+| 2026-12-02 | Bookings store `payment_keys`; refunds draw on those payments oldest first (`payments.refund_from`) | A changed flight can be paid by two payments (original + change fee); a later cancel must refund from both, exactly once |
+| 2026-12-02 | Cancel refund is quoted once (when the booking is found) and that amount is refunded on approval | The user approves a number; it can't move between the card and the click |
+| 2026-12-02 | "My Delhi hotel" = hotel within 50 km of the city's airport (`resolve_near`) | Hotel snapshots have coordinates but no city; shortcut until we store the city |
 | 2026-12-02 | CopilotKit runtime telemetry disabled (`COPILOTKIT_TELEMETRY_DISABLED=true` in `web/.env.local`) | Privacy; nothing leaves the machine unasked |
 
 ## Blockers / open questions
@@ -185,6 +189,13 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 **Fixed:** saga message showed the internal id `stay1`; now the readable label.
 **Exit criteria met (3/6):** price rise → back to approval, no order; hotel failure → user asked, cancel all → flight cancelled + one refund per item; duplicate webhook processed once.
 **Next:** P2.1 (Better Auth + thread ownership), then P2.8 (manage bookings).
+
+### 2026-12-02: Session 7 (Phase 2, manage bookings)
+**Done:** P2.8 in `orchestrator/nodes/manage.py`: status/list from the ledger (no LLM); cancel = find the booking (asks `choose_booking` if several match) → `approve_cancel` card with the refund quote → sandbox cancel + refund; flight date change = search the new date (same route, stops, time of day) → approval card with fare difference + ₹2,500 fee per option → payment only if something is due → old `CHANGED`, new `CONFIRMED`, refund if the new flight is cheaper; hotel change → "cancel and rebook". Flight offers now store origin/destination; bookings store which payments paid for them; `Money.display` handles negatives; router prompt explains how to describe the booking.
+**Tests:** `uv run pytest -q` → 146 passed (13 new in `tests/test_manage.py`, real Postgres + sandbox + simulated gateway): "what's my PNR" lists only my refs; someone else's ref → not found (status and cancel); cancel my Delhi hotel → refund quote → approve → `CANCELLED`, refunded once, a second cancel finds nothing; flight cancel keeps the ₹3,000 fee; declining changes nothing; two hotels → choose; un-offered ref → nothing changes; change to 16 Dec → quote (₹574 fare difference + ₹2,500 fee) → pay ₹3,074 → old `CHANGED`, new `CONFIRMED` with `changed_from`; change without a date asks; refund across two payments happens once. Live router check (Groq): "Cancel my Delhi hotel", "Move my Delhi flight to the 16th", "What's my PNR?", "Show my upcoming trips", "Cancel booking DEMO-ABC123" all classified with the right fields. ruff clean.
+**Not verified in browser:** the UI has no cards yet for `approve_cancel` / `choose_booking`, and the approval card doesn't show the change quote. That is P2.10 (CancelCard, ChooseBookingCard); until then those interrupts render nothing in the chat.
+**Decisions:** 4 new rows in the Decisions table.
+**Next:** P2.9 notifications (outbox relay → Redis Stream → bell + Resend email), then P2.10 UI v2.
 
 ### 2026-12-02: Session 6 (Phase 2, auth)
 **Done:** P2.1. Python: `shared/auth.py` (`verify_internal`), own authenticated `/agent` endpoint with thread ownership (router stores `owner_id`), auth on `/sandbox-pay/checkout` (own orders only) and `/demo/fail-next`; webhook stays signature-only; `/health` public. Web: Better Auth (email + password, Postgres), `/login` (sign in / create account), protected home page with name + Sign out, CopilotKit route with per-request `HttpAgent` carrying the verified user + `identifyUser`, protected checkout proxy. `web/.env.example`, README setup steps.

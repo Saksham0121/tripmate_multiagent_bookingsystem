@@ -1,0 +1,248 @@
+"""P2.8 manage bookings: status, list, cancel with refund, change flight date. Real Postgres + sandbox + gateway."""
+
+import json
+import uuid
+from datetime import date, datetime
+
+import pytest
+from langchain_core.messages import HumanMessage
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.types import Command
+
+from tests.test_flight_agent import FIXTURE as FLIGHT_FIXTURE
+from tests.test_flight_agent import ITEM as LEG
+from tests.test_graph import FLIGHT_FIXTURES
+from tests.test_hotel_agent import HOTELS
+from tripmate.agents.booking_agent import payments, sandbox
+from tripmate.agents.booking_agent import sandbox_pay as gw
+from tripmate.agents.flight_agent import serpapi
+from tripmate.agents.price_agent.pricing import offer_price
+from tripmate.orchestrator import router
+from tripmate.orchestrator.graph import build_graph
+from tripmate.orchestrator.nodes import manage
+from tripmate.shared.schemas import FlightItem, HotelItem, Money, TripRequest
+
+pytestmark = pytest.mark.db
+FLIGHT = serpapi.parse_flights(FLIGHT_FIXTURE, LEG)[0]  # BOM→DEL 15 Dec, morning, non-stop
+HOTEL, HOTEL2 = HOTELS[0], HOTELS[1]                    # near DEL airport, 15 Dec
+
+
+class Today(date):
+    @classmethod
+    def today(cls):
+        return date(2026, 12, 2)
+
+
+class Now(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return datetime(2026, 12, 2, 10, 0)
+
+
+@pytest.fixture
+def setup(pool, monkeypatch):
+    monkeypatch.setattr(manage, "date", Today)
+    monkeypatch.setattr(manage, "datetime", Now)
+    reqs = {}
+
+    async def fake_route(text, today):
+        return reqs["req"].model_copy(deep=True)
+
+    async def fake_flights(item):
+        return serpapi.parse_flights(json.loads(FLIGHT_FIXTURES[(f"{item.origin}_{item.destination}",
+                                                                  str(item.depart_date))].read_text()), item)
+    monkeypatch.setattr(router, "route", fake_route)
+    monkeypatch.setattr(serpapi, "search_flights", fake_flights)
+    user = f"u-{uuid.uuid4()}"
+    g = build_graph(InMemorySaver(), pool)
+    c = {"configurable": {"thread_id": str(uuid.uuid4()), "user_id": user}, "recursion_limit": 25}
+
+    async def say(req: TripRequest, text="hi"):
+        reqs["req"] = req
+        return await g.ainvoke({"messages": [HumanMessage(text)]}, c)
+
+    async def resume(value):
+        return await g.ainvoke(Command(resume=value), c)
+    return {"pool": pool, "user": user, "say": say, "resume": resume}
+
+
+async def pay(pool, user, amount: Money, key: str) -> None:
+    order = await payments.create_order(pool, amount, key, user)
+    res = await gw.checkout(pool, order["order_id"], "upi", "success")
+    await payments.confirm_payment(pool, order["order_id"], amount, res)
+
+
+async def paid_booking(pool, user, offer) -> tuple[str, str]:
+    """A booking as the book node makes it: paid first, then confirmed with the payment's key."""
+    key, amount = f"bk-{uuid.uuid4()}", offer_price(offer)
+    await pay(pool, user, amount, key)
+    ref = await sandbox.confirm(pool, offer, user, f"{key}:item", amount, payment_keys=[key])
+    return ref, key
+
+
+async def one(pool, sql, *args):
+    async with pool.connection() as c:
+        return await (await c.execute(sql, args)).fetchone()
+
+
+def card(result):
+    return result["__interrupt__"][0].value
+
+
+def text(result):
+    return result["messages"][-1].content
+
+
+# --- status / list ---
+
+async def test_whats_my_pnr_lists_only_my_bookings(setup):
+    pool, me = setup["pool"], setup["user"]
+    mine = [(await paid_booking(pool, me, o))[0] for o in (FLIGHT, HOTEL)]
+    other, _ = await paid_booking(pool, f"u-{uuid.uuid4()}", HOTEL2)
+    out = text(await setup["say"](TripRequest(request_type="booking_status")))
+    assert all(r in out for r in mine) and other not in out
+    assert "BOM→DEL" in out  # flight title shows the route
+
+
+async def test_status_of_someone_elses_ref_is_not_found(setup):
+    other, _ = await paid_booking(setup["pool"], f"u-{uuid.uuid4()}", HOTEL)
+    out = await setup["say"](TripRequest(request_type="booking_status", booking_ref=other))
+    assert out["status"] == "not_found" and other in text(out)
+
+
+# --- cancel ---
+
+CANCEL_DELHI_HOTEL = TripRequest(request_type="cancel_booking",
+                                 items=[HotelItem(item_id="stay1", near="Delhi", nights=0)])
+
+
+async def test_cancel_my_delhi_hotel_refunds_once(setup):
+    pool, me = setup["pool"], setup["user"]
+    ref, key = await paid_booking(pool, me, HOTEL)
+    flight_ref, _ = await paid_booking(pool, me, FLIGHT)  # a flight must not match "hotel"
+    q = card(await setup["say"](CANCEL_DELHI_HOTEL))
+    assert q["type"] == "approve_cancel" and q["booking"]["booking_ref"] == ref
+    assert Money(**q["refund"]) == HOTEL.total  # 13 days before check-in: free cancellation
+    out = await setup["resume"]({"action": "approve"})
+    assert out["status"] == "booking_cancelled" and ref in text(out)
+    assert (await sandbox.get_booking(pool, me, ref)).status == "CANCELLED"
+    assert (await sandbox.get_booking(pool, me, flight_ref)).status == "CONFIRMED"
+    assert (await payments.payment_for(pool, key))["refunded_minor"] == HOTEL.total.amount_minor
+    # Cancelling the same booking again: nothing matches, no second refund.
+    again = await setup["say"](CANCEL_DELHI_HOTEL)
+    assert again["status"] == "not_found"
+    assert (await one(pool, "SELECT count(*) n FROM refunds WHERE idempotency_key LIKE %s", f"cancel:{ref}%"))["n"] == 1
+
+
+async def test_flight_cancel_keeps_the_fee(setup):
+    pool, me = setup["pool"], setup["user"]
+    ref, key = await paid_booking(pool, me, FLIGHT)
+    q = card(await setup["say"](TripRequest(request_type="cancel_booking", booking_ref=ref.lower())))
+    assert Money(**q["refund"]) == FLIGHT.price - Money.from_rupees(3000)
+    await setup["resume"]({"action": "approve"})
+    assert (await payments.payment_for(pool, key))["refunded_minor"] == q["refund"]["amount_minor"]
+
+
+async def test_declining_cancel_changes_nothing(setup):
+    pool, me = setup["pool"], setup["user"]
+    ref, key = await paid_booking(pool, me, HOTEL)
+    await setup["say"](CANCEL_DELHI_HOTEL)
+    out = await setup["resume"]({"action": "cancel"})
+    assert out["status"] == "cancelled"
+    assert (await sandbox.get_booking(pool, me, ref)).status == "CONFIRMED"
+    assert (await payments.payment_for(pool, key))["refunded_minor"] == 0
+
+
+async def test_two_matches_ask_which_one(setup):
+    pool, me = setup["pool"], setup["user"]
+    a, _ = await paid_booking(pool, me, HOTEL)
+    b, _ = await paid_booking(pool, me, HOTEL2)
+    q = card(await setup["say"](CANCEL_DELHI_HOTEL))
+    assert q["type"] == "choose_booking" and {o["booking_ref"] for o in q["options"]} == {a, b}
+    q2 = card(await setup["resume"]({"booking_ref": b}))
+    assert q2["type"] == "approve_cancel" and q2["booking"]["booking_ref"] == b
+
+
+async def test_choosing_a_ref_that_was_not_offered_does_nothing(setup):
+    pool, me = setup["pool"], setup["user"]
+    await paid_booking(pool, me, HOTEL)
+    await paid_booking(pool, me, HOTEL2)
+    other_user = f"u-{uuid.uuid4()}"
+    other, _ = await paid_booking(pool, other_user, HOTEL)
+    await setup["say"](CANCEL_DELHI_HOTEL)
+    out = await setup["resume"]({"booking_ref": other})
+    assert out["status"] == "cancelled" and "__interrupt__" not in out
+    assert (await sandbox.get_booking(pool, other_user, other)).status == "CONFIRMED"
+
+
+async def test_cannot_cancel_someone_elses_booking(setup):
+    pool = setup["pool"]
+    other_user = f"u-{uuid.uuid4()}"
+    other, _ = await paid_booking(pool, other_user, HOTEL)
+    out = await setup["say"](TripRequest(request_type="cancel_booking", booking_ref=other))
+    assert out["status"] == "not_found"
+    assert (await sandbox.get_booking(pool, other_user, other)).status == "CONFIRMED"
+
+
+# --- change flight date ---
+
+MOVE_TO_16 = TripRequest(request_type="modify_booking",
+                         items=[FlightItem(item_id="leg1", destination="DEL", depart_date=date(2026, 12, 16))])
+
+
+async def test_change_flight_shows_quote_then_changes(setup):
+    pool, me = setup["pool"], setup["user"]
+    old_ref, old_key = await paid_booking(pool, me, FLIGHT)
+    c = card(await setup["say"](MOVE_TO_16))
+    assert c["type"] == "approve_trip" and c["change"]["booking"]["booking_ref"] == old_ref
+    opts = c["items"][0]["options"]
+    assert opts and all(o["departs_at"].startswith("2026-12-16") and o["stops"] == 0 for o in opts)
+    pick = opts[0]
+    q = c["change"]["quotes"][pick["offer_id"]]
+    diff = pick["price"]["amount_minor"] - FLIGHT.price.amount_minor
+    assert q["fare_difference"]["amount_minor"] == diff and q["change_fee"]["amount_minor"] == 250000
+    out = await setup["resume"]({"action": "approve", "selections": {"leg1": pick["offer_id"]}})
+    if q["to_pay"]["amount_minor"]:
+        assert card(out)["type"] == "payment" and Money(**card(out)["amount"]) == Money(**q["to_pay"])
+        order_id = card(out)["order_id"]
+        out = await setup["resume"](await gw.checkout(pool, order_id, "upi", "success"))
+    assert out["status"] == "changed"
+    new_ref = out["booking_refs"]["leg1"]
+    assert (await sandbox.get_booking(pool, me, old_ref)).status == "CHANGED"
+    new = await sandbox.get_booking(pool, me, new_ref)
+    assert new.status == "CONFIRMED" and new.starts_on == date(2026, 12, 16) and old_key in new.payment_keys
+    assert (await one(pool, "SELECT changed_from FROM bookings WHERE booking_ref=%s", new_ref))["changed_from"] == old_ref
+
+
+async def test_change_without_date_asks_for_it(setup):
+    pool, me = setup["pool"], setup["user"]
+    ref, _ = await paid_booking(pool, me, FLIGHT)
+    out = await setup["say"](TripRequest(request_type="modify_booking",
+                                         items=[FlightItem(item_id="leg1", destination="DEL")]))
+    assert out["status"] == "needs_info" and ref in text(out)
+
+
+async def test_hotel_change_says_cancel_and_rebook(setup):
+    pool, me = setup["pool"], setup["user"]
+    ref, _ = await paid_booking(pool, me, HOTEL)
+    out = await setup["say"](TripRequest(request_type="modify_booking", booking_ref=ref))
+    assert out["status"] == "unsupported" and f"cancel {ref}" in text(out)
+
+
+async def test_refund_from_two_payments_once(pool):
+    """A changed flight paid twice (original + change fee): a later refund draws on both, once."""
+    user = f"u-{uuid.uuid4()}"
+    k1, k2 = f"p1-{uuid.uuid4()}", f"p2-{uuid.uuid4()}"
+    await pay(pool, user, Money.from_rupees(5000), k1)
+    await pay(pool, user, Money.from_rupees(3000), k2)
+    ids = await payments.refund_from(pool, [k1, k2], Money.from_rupees(6000), "cancel:DEMO-TEST")
+    again = await payments.refund_from(pool, [k1, k2], Money.from_rupees(6000), "cancel:DEMO-TEST")
+    assert ids == again and len(ids) == 2
+    assert (await payments.payment_for(pool, k1))["refunded_minor"] == 500000
+    assert (await payments.payment_for(pool, k2))["refunded_minor"] == 100000
+    with pytest.raises(payments.PaymentError):
+        await payments.refund_from(pool, [k1, k2], Money.from_rupees(9000), "cancel:DEMO-TOO-MUCH")
+
+
+def test_negative_money_display():
+    assert Money(amount_minor=-50050).display() == "-₹500.50"

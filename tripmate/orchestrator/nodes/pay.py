@@ -18,6 +18,8 @@ def make_payment(pool: AsyncConnectionPool):
             return Command(goto="book", update={"payment": {"order_id": paid["order_id"],
                                                             "payment_id": paid["payment_id"]}})
         amount = Money.model_validate(state["approved_total"])
+        if amount.amount_minor == 0:  # e.g. a change to a cheaper flight: nothing to charge
+            return Command(goto="book")
         user_id = config["configurable"].get("user_id", "demo-user")
         # Safe before interrupt(): this node re-runs on resume, and create_order is idempotent per booking key.
         order = await payments.create_order(pool, amount, key, user_id)

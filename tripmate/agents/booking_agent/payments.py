@@ -100,6 +100,33 @@ async def refund(pool: AsyncConnectionPool, booking_key: str, amount: Money, ide
     return r["id"]
 
 
+async def refund_from(pool: AsyncConnectionPool, booking_keys: list[str], amount: Money,
+                      idempotency_key: str) -> list[str]:
+    """Refund `amount` from the payments that paid for a booking, oldest first (a changed flight can have two).
+    Safe to re-run: each part has its own key, and a part already refunded counts at its recorded amount."""
+    left, ids = amount.amount_minor, []
+    for booking_key in booking_keys:
+        if left <= 0:
+            break
+        key = f"{idempotency_key}:{booking_key[:16]}"
+        async with pool.connection() as conn:
+            prior = await (await conn.execute("SELECT amount_minor FROM refunds WHERE idempotency_key=%s",
+                                              (key,))).fetchone()
+        pay = await payment_for(pool, booking_key)
+        if prior:
+            take = prior["amount_minor"]
+        elif pay and pay["status"] == "CAPTURED":
+            take = min(left, pay["amount_minor"] - pay["refunded_minor"])
+        else:
+            continue
+        if take > 0:
+            ids.append(await refund(pool, booking_key, Money(amount_minor=take, currency=amount.currency), key))
+            left -= take
+    if left > 0:
+        raise PaymentError(f"Only part of the refund could be paid back ({left} paise left)")
+    return ids
+
+
 def verify_webhook_signature(body: bytes, signature: str) -> bool:
     expected = hmac.new(get_settings().payment_webhook_secret.encode(), body, hashlib.sha256).hexdigest()
     return hmac.compare_digest(expected, signature or "")

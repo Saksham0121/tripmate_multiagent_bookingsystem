@@ -95,8 +95,9 @@ def refund_quote(booking: BookingView, now: datetime) -> Money:
     return max(booking.price - one_night, ZERO, key=lambda m: m.amount_minor)
 
 
-def change_quote(old: FlightOffer, new: FlightOffer) -> ChangeQuote:
-    diff = new.price - old.price
+def change_quote(old: FlightOffer, new: FlightOffer, passengers: int = 1) -> ChangeQuote:
+    per_fare = new.price - old.price  # checks currency
+    diff = Money(amount_minor=per_fare.amount_minor * passengers, currency=per_fare.currency)
     net = diff.amount_minor + FLIGHT_CHANGE_FEE.amount_minor  # what the traveller owes overall
     return ChangeQuote(change_fee=FLIGHT_CHANGE_FEE, fare_difference=diff,
                        to_pay=Money(amount_minor=max(net, 0)), to_refund=Money(amount_minor=max(-net, 0)))

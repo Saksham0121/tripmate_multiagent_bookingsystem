@@ -19,7 +19,7 @@ from tripmate.shared.schemas import BookingView, FlightOffer, HotelOffer, Money
 
 ALPHABET = string.ascii_uppercase + string.digits
 FAIL_NEXT: set[str] = set()  # kinds whose next confirm fails (tests now; demo scenario switches in P4.4)
-COLUMNS = "booking_ref, kind, status, item, price_minor, currency, refund_minor, created_at"
+COLUMNS = "booking_ref, kind, status, item, price_minor, currency, refund_minor, created_at, payment_keys"
 
 
 class ProviderError(RuntimeError):
@@ -37,7 +37,8 @@ def _ref() -> str:
 def _view(row: dict) -> BookingView:
     item, kind = row["item"], row["kind"]
     if kind == "flight":
-        title = f"{item['airline']} {', '.join(item['flight_numbers'])}"
+        route = f" {item['origin']}→{item['destination']}" if item.get("origin") else ""
+        title = f"{item['airline']} {', '.join(item['flight_numbers'])}{route}"
         starts_on = item["departs_at"][:10]
     else:
         title, starts_on = item["name"], item["check_in"]
@@ -46,7 +47,7 @@ def _view(row: dict) -> BookingView:
         booking_ref=row["booking_ref"], kind=kind, status=row["status"], title=title, starts_on=starts_on,
         price=Money(amount_minor=row["price_minor"], currency=row["currency"]),
         refund=Money(amount_minor=refund, currency=row["currency"]) if refund is not None else None,
-        item=item, created_at=row["created_at"],
+        item=item, created_at=row["created_at"], payment_keys=row["payment_keys"],
     )
 
 
@@ -65,17 +66,18 @@ async def reprice(offer: FlightOffer | HotelOffer) -> Money:
 
 
 async def confirm(pool: AsyncConnectionPool, offer: FlightOffer | HotelOffer, user_id: str, idempotency_key: str,
-                  amount: Money | None = None, changed_from: str | None = None) -> str:
+                  amount: Money | None = None, changed_from: str | None = None,
+                  payment_keys: list[str] | None = None) -> str:
     """`amount` = what the traveller pays for this item (flights: fare x passengers); defaults to one fare."""
     kind, price = ("flight" if isinstance(offer, FlightOffer) else "hotel"), amount or offer_price(offer)
     async with pool.connection() as conn, conn.transaction():
         await conn.execute(
             """INSERT INTO bookings (idempotency_key, user_id, mode, status, provider, kind, item, price_minor,
-                                     currency, changed_from)
-               VALUES (%s, %s, %s, 'PENDING', 'sandbox', %s, %s, %s, %s, %s)
+                                     currency, changed_from, payment_keys)
+               VALUES (%s, %s, %s, 'PENDING', 'sandbox', %s, %s, %s, %s, %s, %s)
                ON CONFLICT (idempotency_key) DO NOTHING""",
             (idempotency_key, user_id, get_settings().tripmate_mode, kind, Jsonb(offer.model_dump(mode="json")),
-             price.amount_minor, price.currency, changed_from),
+             price.amount_minor, price.currency, changed_from, payment_keys or []),
         )
         # Lock the row: concurrent callers with the same key wait here, then read the first caller's result.
         row = await (await conn.execute(
@@ -141,12 +143,17 @@ async def cancel(pool: AsyncConnectionPool, user_id: str, booking_ref: str, refu
 
 
 async def change(pool: AsyncConnectionPool, user_id: str, booking_ref: str, new_offer: FlightOffer, key: str,
-                 amount: Money | None = None) -> BookingView:
-    """Replace a confirmed flight with a new one: old -> CHANGED, new row CONFIRMED (linked by changed_from)."""
+                 amount: Money | None = None, payment_keys: list[str] | None = None) -> BookingView:
+    """Replace a confirmed flight with a new one: old -> CHANGED, new row CONFIRMED (linked by changed_from).
+    Same key again (retry after a crash) returns the same new booking."""
     old = await get_booking(pool, user_id, booking_ref)
     if old is None or old.kind != "flight":
         raise BookingNotFound(booking_ref)
-    new_ref = await confirm(pool, new_offer, user_id, key, amount, changed_from=booking_ref)
+    async with pool.connection() as conn:
+        retry = await (await conn.execute("SELECT 1 FROM bookings WHERE idempotency_key=%s", (key,))).fetchone()
+    if old.status != "CONFIRMED" and not retry:
+        raise ProviderError(f"{booking_ref} is {old.status} and can't be changed")
+    new_ref = await confirm(pool, new_offer, user_id, key, amount, changed_from=booking_ref, payment_keys=payment_keys)
     async with pool.connection() as conn:
         await conn.execute(
             """UPDATE bookings SET status='CHANGED', updated_at=now()

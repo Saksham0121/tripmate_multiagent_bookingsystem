@@ -44,6 +44,8 @@ def parse_flights(raw: dict, item: FlightItem) -> list[FlightOffer]:
             stops=len(segs) - 1,
             duration_min=opt.get("total_duration", 0),
             price=Money.from_rupees(opt["price"]),
+            origin=segs[0]["departure_airport"].get("id"),
+            destination=segs[-1]["arrival_airport"].get("id"),
         ))
     return offers
 

@@ -1,0 +1,202 @@
+"""Manage existing bookings: status / list (no LLM), cancel with a refund quote, change a flight's date.
+
+Every read is filtered by user (RULES.md #18). Code picks the target from the user's own bookings, and a booking
+ref the client sends back must be one of the listed options (RULES.md #12). Money moves only after approval.
+
+find_booking -> (several match) interrupt choose_booking
+             -> cancel: cancel_booking (interrupt approve_cancel) -> sandbox.cancel + refund
+             -> change (flight): search the new date -> rank -> approval card with a change quote per option
+                -> reprice -> payment (only if something is due) -> book: apply_change
+"""
+
+from datetime import date, datetime
+
+from langchain_core.messages import AIMessage
+from langgraph.graph import END
+from langgraph.types import Command, Send, interrupt
+from psycopg_pool import AsyncConnectionPool
+
+from tripmate.agents.booking_agent import payments, sandbox
+from tripmate.agents.price_agent import pricing
+from tripmate.orchestrator.nodes.common import done, request_of
+from tripmate.orchestrator.ranking import TIME_WINDOWS
+from tripmate.shared import geo
+from tripmate.shared.schemas import BookingView, FlightItem, FlightOffer, Money, TripRequest
+
+# shortcut: "my Delhi hotel" = a hotel within 50 km of the city's airport; match on the hotel's city when stored
+NEAR_KM = 50
+
+
+def _user(config) -> str:
+    return config["configurable"].get("user_id", "demo-user")
+
+
+def booking_line(b: BookingView) -> str:
+    refund = f" · refunded {b.refund.display()}" if b.refund else ""
+    return (f"- **{b.booking_ref}** · {b.kind} · {b.title} · {b.starts_on:%a %d %b} · {b.price.display()} · "
+            f"{b.status}{refund}")
+
+
+def make_trips(pool: AsyncConnectionPool):
+    async def trips(state, config) -> dict:
+        ref = request_of(state).booking_ref
+        if ref:
+            b = await sandbox.get_booking(pool, _user(config), ref.upper())
+            if b is None:
+                return done(state, f"I couldn't find booking {ref} in your trips.", "not_found")
+            return done(state, "Your booking (DEMO):\n\n" + booking_line(b), "trips_shown")
+        rows = await sandbox.list_bookings(pool, _user(config))
+        if not rows:
+            return done(state, "You have no bookings yet.", "trips_shown")
+        return done(state, "Your bookings (DEMO):\n\n" + "\n".join(map(booking_line, rows)), "trips_shown")
+    return trips
+
+
+def _item_matches(b: BookingView, item, change: bool) -> bool:
+    if isinstance(item, FlightItem):
+        if item.destination and b.item.get("destination") != item.destination:
+            return False
+        if item.origin and b.item.get("origin") != item.origin:
+            return False
+        # In a change request the date is the NEW date, not the booked one.
+        return change or not item.depart_date or b.starts_on == item.depart_date
+    if item.near:
+        here = geo.resolve_near(item.near) or geo.resolve_near(f"{item.near} airport")
+        lat, lon = b.item.get("lat"), b.item.get("lon")
+        if here and (lat is None or geo.haversine_km(here, (lat, lon)) > NEAR_KM):
+            return False
+    return not item.check_in or b.starts_on == item.check_in
+
+
+def matches(b: BookingView, req: TripRequest, today: date) -> bool:
+    """Upcoming confirmed bookings the request could mean."""
+    if b.status != "CONFIRMED" or b.starts_on < today:
+        return False
+    if req.booking_ref:
+        return b.booking_ref == req.booking_ref.upper()
+    same_kind = [i for i in req.items if i.kind == b.kind]
+    if req.items and not same_kind:
+        return False
+    return not same_kind or any(_item_matches(b, i, req.request_type == "modify_booking") for i in same_kind)
+
+
+def passengers_of(b: BookingView) -> int:
+    fare = FlightOffer.model_validate(b.item).price.amount_minor
+    return max(1, b.price.amount_minor // fare) if fare else 1
+
+
+def change_item(b: BookingView, new_date: date) -> FlightItem | None:
+    """Same route, stops and time of day as the booked flight, on the new date."""
+    old = FlightOffer.model_validate(b.item)
+    if not (old.origin and old.destination):
+        return None
+    t = old.departs_at.time().replace(second=0, microsecond=0)
+    window = next((w for w, (start, end) in TIME_WINDOWS.items() if start <= t <= end), "any")
+    return FlightItem(item_id="leg1", origin=old.origin, destination=old.destination, depart_date=new_date,
+                      time_window=window, max_stops=old.stops)
+
+
+def quote_for(target: dict, offer: dict) -> pricing.ChangeQuote:
+    b = BookingView.model_validate(target)
+    return pricing.change_quote(FlightOffer.model_validate(b.item), FlightOffer.model_validate(offer),
+                                passengers_of(b))
+
+
+def make_find_booking(pool: AsyncConnectionPool):
+    async def find_booking(state, config) -> Command:
+        req, today = request_of(state), date.today()
+        found = [b for b in await sandbox.list_bookings(pool, _user(config)) if matches(b, req, today)]
+        if not found:
+            return Command(goto=END, update=done(
+                state, "I couldn't find an upcoming confirmed booking that matches. Say \"show my trips\" to see "
+                       "all of them.", "not_found"))
+        target = found[0]
+        if len(found) > 1:
+            choice = interrupt({"type": "choose_booking", "mode": "demo",
+                                "options": [b.model_dump(mode="json") for b in found],
+                                "message": "Which booking do you mean?"})
+            choice = choice if isinstance(choice, dict) else {}
+            target = next((b for b in found if b.booking_ref == choice.get("booking_ref")), None)
+            if target is None:  # dismissed, or a ref that wasn't offered
+                return Command(goto=END, update=done(state, "Okay, nothing changed.", "cancelled"))
+        update = {"target_booking": target.model_dump(mode="json")}
+        if req.request_type == "cancel_booking":
+            # Quote now, so the amount approved is the amount refunded.
+            refund = pricing.refund_quote(target, datetime.now())
+            return Command(goto="cancel_booking", update={**update, "cancel_refund": refund.model_dump()})
+        if target.kind == "hotel":
+            return Command(goto=END, update={**update, **done(
+                state, f"Hotel bookings can't be changed in place. Say \"cancel {target.booking_ref}\" and then "
+                       "book a new stay.", "unsupported")})
+        new_date = next((i.depart_date for i in req.items if isinstance(i, FlightItem) and i.depart_date), None)
+        if not new_date or new_date < today:
+            # Not done(): the answer belongs to this request.
+            return Command(goto=END, update={**update, "status": "needs_info", "messages": [
+                AIMessage(f"Which date would you like to move {target.booking_ref} to?")]})
+        if new_date == target.starts_on:
+            return Command(goto=END, update={**update, **done(
+                state, f"{target.booking_ref} is already on {new_date:%a %d %b}.", "unsupported")})
+        item = change_item(target, new_date)
+        if item is None:
+            return Command(goto=END, update={**update, **done(
+                state, f"I can't change {target.booking_ref} here. Cancel it and book a new flight instead.",
+                "unsupported")})
+        new_req = req.model_copy(update={"items": [item], "passengers": passengers_of(target),
+                                        "missing_fields": []})
+        return Command(goto=[Send("search_item", {"item": item.model_dump(mode="json")})],
+                       update={**update, "request": new_req.model_dump(mode="json")})
+    return find_booking
+
+
+def make_cancel_booking(pool: AsyncConnectionPool):
+    async def cancel_booking(state, config) -> dict:
+        b = BookingView.model_validate(state["target_booking"])
+        refund = Money.model_validate(state["cancel_refund"])
+        decision = interrupt({
+            "type": "approve_cancel", "mode": "demo", "booking": b.model_dump(mode="json"),
+            "refund": refund.model_dump(),
+            "message": f"Cancel {b.booking_ref}? You'll get {refund.display()} back (DEMO).",
+        })
+        decision = decision if isinstance(decision, dict) else {}
+        if decision.get("action") != "approve":
+            return done(state, f"Okay, {b.booking_ref} stays booked.", "cancelled")
+        key = f"cancel:{b.booking_ref}"  # one cancellation and one refund per booking, whatever re-runs
+        await sandbox.cancel(pool, _user(config), b.booking_ref, refund, key)
+        if not refund.amount_minor:
+            return done(state, f"Cancelled **{b.booking_ref}** ({b.title}). No refund is due under the fare rules.",
+                        "booking_cancelled")
+        try:
+            await payments.refund_from(pool, b.payment_keys, refund, key)
+        except payments.PaymentError as e:
+            return done(state, f"Cancelled **{b.booking_ref}**, but the refund of {refund.display()} couldn't be "
+                               f"sent automatically ({e}). Support will follow up (DEMO).", "booking_cancelled")
+        return done(state, f"Cancelled **{b.booking_ref}** ({b.title}). {refund.display()} has been refunded (DEMO).",
+                    "booking_cancelled")
+    return cancel_booking
+
+
+async def apply_change(pool: AsyncConnectionPool, state, config) -> dict:
+    """Book step of a change: new flight replaces the old one, then any refund due. Called by `book`."""
+    old = BookingView.model_validate(state["target_booking"])
+    new = FlightOffer.model_validate(state["selected"]["leg1"])
+    quote, key = quote_for(state["target_booking"], state["selected"]["leg1"]), state["booking_key"]
+    paid = bool(quote.to_pay.amount_minor)
+    try:
+        view = await sandbox.change(pool, _user(config), old.booking_ref, new, f"{key}:leg1",
+                                    pricing.offer_price(new, passengers_of(old)),
+                                    payment_keys=old.payment_keys + ([key] if paid else []))
+    except (sandbox.ProviderError, sandbox.BookingNotFound) as e:
+        back = ""
+        if paid:  # the change fee was charged for nothing: return it
+            await payments.refund(pool, key, quote.to_pay, f"{key}:refund:leg1")
+            back = f" {quote.to_pay.display()} has been refunded."
+        return done(state, f"I couldn't change {old.booking_ref} ({e}); it is still booked as before.{back}",
+                    "change_failed")
+    money = f"You paid {quote.to_pay.display()}." if paid else "Nothing to pay."
+    if quote.to_refund.amount_minor:
+        await payments.refund_from(pool, old.payment_keys, quote.to_refund, f"{key}:change_refund")
+        money = f"{quote.to_refund.display()} has been refunded."
+    text = (f"Changed (DEMO): **{old.booking_ref}** → **{view.booking_ref}** · {view.title} · "
+            f"{view.starts_on:%a %d %b}. Fare difference {quote.fare_difference.display()}, change fee "
+            f"{quote.change_fee.display()}. {money}")
+    return {**done(state, text, "changed"), "booking_refs": {"leg1": view.booking_ref}}

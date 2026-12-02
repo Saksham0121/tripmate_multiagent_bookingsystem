@@ -12,6 +12,7 @@ from psycopg_pool import AsyncConnectionPool
 from tripmate.agents.booking_agent import payments, sandbox
 from tripmate.agents.price_agent.pricing import ZERO, offer_price
 from tripmate.orchestrator.nodes.common import done, item_label, offer_line, offer_of, request_of
+from tripmate.orchestrator.nodes.manage import apply_change
 from tripmate.orchestrator.state import TripState
 from tripmate.shared.schemas import Money
 
@@ -34,6 +35,8 @@ def _sum(amounts: list[Money]) -> Money:
 
 def make_book(pool: AsyncConnectionPool):
     async def book(state: TripState, config) -> dict | Command:
+        if request_of(state).request_type == "modify_booking":
+            return await apply_change(pool, state, config)
         user_id = config["configurable"].get("user_id", "demo-user")
         refs = dict(state.get("booking_refs") or {})
         for item_id in booking_order(state):
@@ -41,7 +44,8 @@ def make_book(pool: AsyncConnectionPool):
                 continue  # already booked before a crash/resume
             try:
                 refs[item_id] = await sandbox.confirm(pool, offer_of(state["selected"][item_id]), user_id,
-                                                      f"{state['booking_key']}:{item_id}", _amount(state, item_id))
+                                                      f"{state['booking_key']}:{item_id}", _amount(state, item_id),
+                                                      payment_keys=[state["booking_key"]])
             except sandbox.ProviderError as e:
                 return Command(goto="partial_failure",
                                update={"booking_refs": refs, "failed_item": {"item_id": item_id, "reason": str(e)}})

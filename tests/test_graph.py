@@ -51,7 +51,7 @@ def fakes(monkeypatch):
         calls["searches"].append(item.item_id)
         return serpapi_hotels.parse_hotels(HOTEL_FIXTURE, item, geo.resolve_near(item.near))
 
-    async def fake_confirm(pool, offer, user_id, key, amount=None):
+    async def fake_confirm(pool, offer, user_id, key, amount=None, payment_keys=None):
         kind = "flight" if hasattr(offer, "flight_numbers") else "hotel"
         if kind in calls["fail"]:
             raise sandbox.ProviderError(f"{kind} provider rejected the booking")
@@ -312,11 +312,11 @@ async def test_crash_after_payment_books_once_and_charges_once(fakes, pool, monk
     _use_real_payments(monkeypatch)
     calls = {"n": 0}
 
-    async def dies_once(pool_, offer, user_id, key, amount=None):
+    async def dies_once(pool_, offer, user_id, key, amount=None, payment_keys=None):
         calls["n"] += 1
         if calls["n"] == 1:
             raise RuntimeError("process killed")
-        return await ORIGINAL_CONFIRM(pool_, offer, user_id, key, amount)
+        return await ORIGINAL_CONFIRM(pool_, offer, user_id, key, amount, payment_keys=payment_keys)
     monkeypatch.setattr(sandbox, "confirm", dies_once)
     c = cfg()
     saver = AsyncPostgresSaver(pool)

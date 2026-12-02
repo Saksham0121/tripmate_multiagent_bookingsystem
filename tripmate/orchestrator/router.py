@@ -71,6 +71,9 @@ Rules:
 - passengers: 1 unless stated.
 - NEVER guess a missing origin, destination, date, place or number of nights: use null.
 - booking_ref: a DEMO-XXXXXX reference if the user gives one, else null.
+- cancel_booking / modify_booking / booking_status: describe the booking the user means with what they said, e.g.
+  "my Delhi hotel" -> hotels [{{near: "Delhi"}}], "my flight to Delhi" -> flights [{{destination_iata: "DEL"}}].
+  For modify_booking put the NEW date in flights[0].depart_date. Leave everything else null.
 - Put the user's question in `question` for policy_question / out_of_scope, else null."""
 
 

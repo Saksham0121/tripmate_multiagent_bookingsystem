@@ -150,10 +150,11 @@ web/
 - [ ] Tests: hotel `FAIL_NEXT` → partial-failure interrupt with the flight booked; `keep_booked` → refund = hotel total, flight stays `CONFIRMED`; `cancel_all` → flight `CANCELLED`, refund = full total, refund requested once even if the node re-runs; **crash after `CAPTURED`** (rebuild graph, resume) → books once, `create_order` called once; price rise on hotel only → approval again, no payment.
 
 ### P2.8 Manage bookings
+> **As built (2026-12-02):** `orchestrator/nodes/manage.py` (`trips`, `find_booking`, `cancel_booking`, `apply_change`). A change reuses the normal path: search the new date → rank → approval card (with `change.quotes` per option) → reprice → payment (skipped when nothing is due) → `book` calls `apply_change`. Additions: `FlightOffer.origin/destination` (to match "my Delhi flight" and rebuild the route); `bookings.payment_keys` + `payments.refund_from` (refunds draw on every payment that paid for a booking, oldest first, idempotent per part); the cancel refund is quoted once in `find_booking` and that amount is refunded. "Delhi hotel" = a hotel within 50 km of the city's airport.
 - `booking_status` / `list_trips`: deterministic read of `list_bookings`; reply lists ref, item, date, status (no LLM).
 - `cancel_booking`: resolve target from `booking_ref` or text (kind + city/date match over the user's upcoming `CONFIRMED` bookings); several matches → ask (interrupt `choose_booking`); then `refund_quote` → `interrupt({type:"approve_cancel", booking, refund})` → cancel → `refund` → notify.
 - `modify_booking` (flight date): resolve → new `FlightItem` (same route/window/stops, new date) → search/rank → approval card with `change_quote` per option → pay `to_pay` (payment node) or refund `to_refund` → `sandbox.change` → notify. Hotel → "cancel and rebook" reply.
-- [ ] Tests: "cancel my Delhi hotel" with one hotel → refund quote card → approve → `CANCELLED`, refund once; two matches → choose interrupt; "what's my PNR" → lists the user's refs only; change flight to 16 Dec → card shows fare difference + ₹2,500 fee → approve → old `CHANGED`.
+- [x] Tests: "cancel my Delhi hotel" with one hotel → refund quote card → approve → `CANCELLED`, refund once; two matches → choose interrupt; "what's my PNR" → lists the user's refs only; change flight to 16 Dec → card shows fare difference + ₹2,500 fee → approve → old `CHANGED`.
 
 ### P2.9 Notifications
 - Tables: `outbox(id, event_id uuid unique, type, user_id, payload jsonb, published_at)`, `notifications(id, event_id unique, user_id, title, body, read_at, created_at)`.
