@@ -27,13 +27,13 @@ export function PartialFailureCard({
   return (
     <section
       role="alert"
-      className="my-3 rounded-xl border border-amber-400 bg-white p-4 text-zinc-900 shadow-sm dark:bg-zinc-900 dark:text-zinc-100"
+      className="my-3 rounded-2xl border border-amber-400/70 bg-raised p-4 text-ink sm:p-5"
     >
       <h2 className="mb-2 text-base font-semibold">Part of your trip couldn&apos;t be booked</h2>
       <p className="mb-3 text-sm">
         <strong>{payload.failed.label}</strong> failed: {payload.failed.reason}.
       </p>
-      <p className="mb-1 text-sm font-medium">Already booked (DEMO):</p>
+      <p className="mb-1 text-sm font-medium">Already booked:</p>
       <ul className="mb-4 list-disc pl-5 text-sm">
         {payload.booked.map((b) => (
           <li key={b.item_id}>

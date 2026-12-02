@@ -2,6 +2,17 @@
 
 import { CopilotChat, CopilotKit, useAgent, useCopilotKit, useInterrupt } from "@copilotkit/react-core/v2";
 import "@copilotkit/react-core/v2/styles.css";
+import {
+  BedDouble,
+  FlaskConical,
+  LogOut,
+  Luggage,
+  MessagesSquare,
+  Plane,
+  ShieldCheck,
+  SlidersHorizontal,
+  Ticket,
+} from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useSyncExternalStore } from "react";
 import { authClient } from "@/lib/auth-client";
@@ -84,88 +95,166 @@ function useAsk() {
   };
 }
 
-function Main() {
-  const [tab, setTab] = useState<"chat" | "trips" | "prefs">("chat");
+const EXAMPLES = [
+  { icon: Plane, text: "Book the cheapest non-stop morning flight from Mumbai to Delhi on 15 December" },
+  { icon: BedDouble, text: "A 4-star hotel near Delhi airport on 15 December for 1 night" },
+  { icon: Luggage, text: "Flight and hotel to Delhi on 15 December, IndiGo or Air India, under ₹12,000" },
+  { icon: ShieldCheck, text: "Can I book business class for a 2-hour flight to Delhi?" },
+];
+
+// Empty chat: what TripMate does, the input, and a few requests to start from.
+function Welcome({ input }: { input: React.ReactElement }) {
   const ask = useAsk();
-  const tabClass = (t: string) =>
-    `rounded-lg px-3 py-1.5 text-sm ${tab === t ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900" : "hover:bg-zinc-100 dark:hover:bg-zinc-800"}`;
   return (
-    <main className="mx-auto flex w-full max-w-3xl min-h-0 flex-1 flex-col px-4">
-      <nav className="flex gap-2 pt-3" aria-label="Views">
-        <button type="button" className={tabClass("chat")} aria-pressed={tab === "chat"} onClick={() => setTab("chat")}>
-          Chat
+    <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center px-1 pt-10 pb-16">
+      <h2 className="text-[1.75rem] leading-tight font-semibold tracking-[-0.02em] text-balance text-ink">
+        Where are you headed?
+      </h2>
+      <p className="mt-2 max-w-[60ch] text-[0.9375rem] leading-relaxed text-pretty text-muted">
+        Describe the trip in your own words. TripMate searches live fares and hotels, applies your travel policy, and
+        asks you before anything is booked or paid.
+      </p>
+      <div className="mt-6">{input}</div>
+      <ul className="mt-4 grid gap-2 sm:grid-cols-2" aria-label="Example requests">
+        {EXAMPLES.map(({ icon: Icon, text }) => (
+          <li key={text}>
+            <button
+              type="button"
+              onClick={() => void ask(text)}
+              className="flex h-full w-full items-start gap-3 rounded-xl border border-line bg-raised px-3.5 py-3 text-left text-sm leading-snug text-ink transition-colors duration-150 ease-out hover:border-accent/50 hover:bg-accent-wash"
+            >
+              <Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-accent" strokeWidth={1.75} />
+              <span>{text}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+const TABS = [
+  { id: "chat", label: "Chat", icon: MessagesSquare },
+  { id: "trips", label: "My Trips", icon: Ticket },
+  { id: "prefs", label: "Preferences", icon: SlidersHorizontal },
+] as const;
+type Tab = (typeof TABS)[number]["id"];
+
+function Tabs({ tab, onChange }: { tab: Tab; onChange: (t: Tab) => void }) {
+  return (
+    <div role="tablist" aria-label="Views" className="flex gap-0.5 rounded-lg bg-sunken p-0.5">
+      {TABS.map(({ id, label, icon: Icon }) => (
+        <button
+          key={id}
+          type="button"
+          role="tab"
+          aria-selected={tab === id}
+          onClick={() => onChange(id)}
+          className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm transition-colors duration-150 ease-out ${
+            tab === id
+              ? "bg-raised font-medium text-ink shadow-[0_1px_2px_oklch(0%_0_0/0.08)]"
+              : "text-muted hover:text-ink"
+          }`}
+        >
+          <Icon aria-hidden className="size-4" strokeWidth={1.75} />
+          {label}
         </button>
-        <button type="button" className={tabClass("trips")} aria-pressed={tab === "trips"} onClick={() => setTab("trips")}>
-          My Trips
-        </button>
-        <button type="button" className={tabClass("prefs")} aria-pressed={tab === "prefs"} onClick={() => setTab("prefs")}>
-          Preferences
-        </button>
-      </nav>
-      <ApprovalInterrupt />
-      {/* The chat stays mounted so a conversation survives a look at My Trips. */}
-      <div className={tab === "chat" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
-        <CopilotChat
-          className="min-h-0 flex-1"
-          labels={{
-            chatInputPlaceholder:
-              "e.g. Book the cheapest morning flight from Mumbai to Delhi on 15 December under ₹6,000",
-          }}
-        />
-      </div>
-      {tab === "prefs" && <Preferences />}
-      {tab === "trips" && (
-        <MyTrips
-          onAsk={(text) => {
-            setTab("chat");
-            void ask(text);
-          }}
-        />
-      )}
-    </main>
+      ))}
+    </div>
+  );
+}
+
+function initials(name: string) {
+  const parts = name.replace(/@.*/, "").match(/\p{L}+/gu) ?? [];  // letters only: "Alice (test)" -> "AT"
+  return ((parts[0]?.[0] ?? "") + (parts[1]?.[0] ?? "")).toUpperCase() || "?";
+}
+
+function Shell({ userName, admin }: { userName: string; admin: boolean }) {
+  const router = useRouter();
+  const [tab, setTab] = useState<Tab>("chat");
+  const ask = useAsk();
+  return (
+    <div className="flex h-dvh flex-col bg-surface text-ink">
+      <header className="border-b border-line">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
+          <a href="/" className="flex items-center gap-2 rounded-md">
+            <span className="grid size-8 place-items-center rounded-lg bg-accent text-white dark:text-[oklch(17%_0.006_260)]">
+              <Plane aria-hidden className="size-4 -rotate-45" strokeWidth={2} />
+            </span>
+            <span className="text-[0.9375rem] font-semibold tracking-[-0.01em]">TripMate</span>
+          </a>
+          <nav className="order-last w-full sm:order-none sm:ml-4 sm:w-auto" aria-label="Views">
+            <Tabs tab={tab} onChange={setTab} />
+          </nav>
+          <div className="ml-auto flex items-center gap-1.5">
+            <NotificationBell />
+            {admin && (
+              <a
+                href="/admin"
+                className="flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm text-muted transition-colors hover:bg-sunken hover:text-ink"
+              >
+                <FlaskConical aria-hidden className="size-4" strokeWidth={1.75} />
+                <span className="hidden md:inline">Scenarios</span>
+              </a>
+            )}
+            <span className="mx-1 h-5 w-px bg-line" aria-hidden />
+            <span className="flex items-center gap-2 pr-1 text-sm">
+              <span
+                aria-hidden
+                className="grid size-7 place-items-center rounded-full bg-accent-wash text-xs font-semibold text-accent"
+              >
+                {initials(userName)}
+              </span>
+              <span className="hidden max-w-40 truncate md:inline">{userName}</span>
+            </span>
+            <button
+              type="button"
+              title="Sign out"
+              aria-label="Sign out"
+              onClick={async () => {
+                await authClient.signOut();
+                router.replace("/login");
+              }}
+              className="grid size-9 place-items-center rounded-lg text-muted transition-colors hover:bg-sunken hover:text-ink"
+            >
+              <LogOut aria-hidden className="size-4" strokeWidth={1.75} />
+            </button>
+          </div>
+        </div>
+      </header>
+      <main className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col px-4">
+        <ApprovalInterrupt />
+        {/* The chat stays mounted so a conversation survives a look at My Trips. */}
+        <div className={tab === "chat" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
+          <CopilotChat
+            className="min-h-0 flex-1"
+            welcomeScreen={Welcome}
+            labels={{ chatInputPlaceholder: "Where to, and when?" }}
+          />
+        </div>
+        {tab === "prefs" && <div className="py-6"><Preferences /></div>}
+        {tab === "trips" && (
+          <div className="py-6">
+            <MyTrips
+              onAsk={(text) => {
+                setTab("chat");
+                void ask(text);
+              }}
+            />
+          </div>
+        )}
+      </main>
+    </div>
   );
 }
 
 export function TripMateApp({ userName, admin = false }: { userName: string; admin?: boolean }) {
-  const router = useRouter();
   // CopilotKit makes random ids on render: mount client-side only so nothing random is prerendered.
   const mounted = useSyncExternalStore(noop, () => true, () => false);
-  if (!mounted) return <p className="p-4 text-sm">Loading TripMate…</p>;
+  if (!mounted) return <div className="h-dvh bg-surface" aria-busy="true" aria-label="Loading TripMate" />;
   return (
     <CopilotKit runtimeUrl="/api/copilotkit">
-      <div className="flex h-dvh flex-col bg-zinc-50 dark:bg-zinc-950">
-        <div role="status" className="bg-amber-400 px-4 py-1.5 text-center text-sm font-medium text-amber-950">
-          DEMO MODE: no real tickets, no real money
-        </div>
-        <header className="border-b border-zinc-200 bg-white px-4 py-3 dark:border-zinc-800 dark:bg-zinc-900">
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <h1 className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">TripMate</h1>
-              <p className="text-sm text-zinc-600 dark:text-zinc-400">Search and book flights and hotels by chatting.</p>
-            </div>
-            <div className="flex items-center gap-3 text-sm text-zinc-700 dark:text-zinc-300">
-              <NotificationBell />
-              {admin && (
-                <a href="/admin" className="text-blue-700 hover:underline dark:text-blue-400">
-                  Demo panel
-                </a>
-              )}
-              <span>{userName}</span>
-              <button
-                type="button"
-                onClick={async () => {
-                  await authClient.signOut();
-                  router.replace("/login");
-                }}
-                className="rounded-lg border border-zinc-300 px-3 py-1.5 hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
-              >
-                Sign out
-              </button>
-            </div>
-          </div>
-        </header>
-        <Main />
-      </div>
+      <Shell userName={userName} admin={admin} />
     </CopilotKit>
   );
 }

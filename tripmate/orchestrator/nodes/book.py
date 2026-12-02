@@ -78,7 +78,7 @@ def make_book(agents, remember: bool = True):
             if remember:
                 await _remember_stay(agents, state, user_id, item_id, refs[item_id])
         lines = [f"- **{refs[i]}** · {offer_line(offer_of(state['selected'][i]))}" for i in booking_order(state)]
-        text = "Booked (DEMO, no real ticket or payment):\n\n" + "\n".join(lines)
+        text = "Booked:\n\n" + "\n".join(lines)
         update = {**done(state, text, "booked"), "booking_refs": refs}
         nxt = intake.after_done({**state, **update})  # multi-intent: next sub-request, if any
         return Command(goto=END if nxt == "end" else nxt, update=update)
@@ -132,10 +132,10 @@ def make_compensate(agents):
         failed = item_label(items[state["failed_item"]["item_id"]])
         if cancel_all:
             text = (f"I couldn't book the {failed[:1].lower()}{failed[1:]}, so nothing is booked now. "
-                    f"{refunded.display()} has been refunded (DEMO).")
+                    f"{refunded.display()} has been refunded.")
             return {**done(state, text, "refunded"), "booking_refs": {}, "compensations_done": done_steps}
         kept = "\n".join(f"- **{refs[i]}** · {offer_line(offer_of(state['selected'][i]))}" for i in refs)
-        text = (f"Kept your booking (DEMO):\n\n{kept}\n\nI couldn't book {failed}; "
+        text = (f"Kept your booking:\n\n{kept}\n\nI couldn't book {failed}; "
                 f"{refunded.display()} has been refunded for it.")
         return {**done(state, text, "partially_booked"), "compensations_done": done_steps}
     return compensate

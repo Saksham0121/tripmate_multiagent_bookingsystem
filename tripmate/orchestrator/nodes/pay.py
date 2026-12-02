@@ -25,7 +25,7 @@ def make_payment(agents):
         result = interrupt({
             "type": "payment", "provider": "sandbox", "mode": "demo",
             "order_id": order["order_id"], "amount": amount.model_dump(),
-            "description": "TripMate trip (DEMO, no real money)",
+            "description": "TripMate trip",
             "error": state.get("payment_error"),
             "message": f"Pay {amount.display()} to confirm (demo checkout).",
         })

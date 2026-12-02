@@ -1,26 +1,89 @@
 @import "tailwindcss";
 
+/* Dark mode follows the system: TripMateApp puts `.dark` on the shell so Tailwind and CopilotKit agree. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* One palette for the page and the chat (CopilotKit reads the shadcn-style variables below). */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --surface: oklch(98.6% 0.002 250);
+  --surface-raised: oklch(100% 0 0);
+  --surface-sunken: oklch(96.4% 0.003 250);
+  --ink: oklch(21% 0.01 260);
+  --ink-muted: oklch(48% 0.012 260);
+  --line: oklch(91.5% 0.004 260);
+  --accent-ink: oklch(52% 0.17 256);
+  --accent-wash: oklch(95.5% 0.025 250);
+  --background: var(--surface);
+  --foreground: var(--ink);
+}
+
+.dark {
+  --surface: oklch(17% 0.006 260);
+  --surface-raised: oklch(21.5% 0.007 260);
+  --surface-sunken: oklch(14.5% 0.005 260);
+  --ink: oklch(95% 0.004 260);
+  --ink-muted: oklch(71% 0.01 260);
+  --line: oklch(29% 0.008 260);
+  --accent-ink: oklch(72% 0.13 252);
+  --accent-wash: oklch(27% 0.05 256);
+  color-scheme: dark;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
+  --color-background: var(--surface);
+  --color-foreground: var(--ink);
+  --color-surface: var(--surface);
+  --color-raised: var(--surface-raised);
+  --color-sunken: var(--surface-sunken);
+  --color-ink: var(--ink);
+  --color-muted: var(--ink-muted);
+  --color-line: var(--line);
+  --color-accent: var(--accent-ink);
+  --color-accent-wash: var(--accent-wash);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+/* The chat sits on the page surface instead of its own white slab. `html` outranks CopilotKit's own
+   `[data-copilotkit]` / `.dark [data-copilotkit]`, whose stylesheet loads after this one. */
+html [data-copilotkit],
+html.dark [data-copilotkit] {
+  --background: var(--surface);
+  --foreground: var(--ink);
+  --card: var(--surface-raised);
+  --card-foreground: var(--ink);
+  --popover: var(--surface-raised);
+  --popover-foreground: var(--ink);
+  --muted: var(--surface-sunken);
+  --muted-foreground: var(--ink-muted);
+  --border: var(--line);
+  --input: var(--line);
+  --ring: var(--accent-ink);
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  font-feature-settings: "cv11", "ss01";
+}
+
+::selection {
+  background: color-mix(in oklab, var(--accent-ink) 28%, transparent);
+  color: var(--ink);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent-ink);
+  outline-offset: 2px;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+
+input,
+textarea {
+  caret-color: var(--accent-ink);
 }

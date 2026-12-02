@@ -61,7 +61,7 @@ export function AdminPanel() {
       <div className="mx-auto max-w-5xl space-y-6">
         <header className="flex flex-wrap items-baseline justify-between gap-2">
           <div>
-            <h1 className="text-xl font-semibold">TripMate demo panel</h1>
+            <h1 className="text-xl font-semibold">Scenario panel</h1>
             <p className="text-sm text-zinc-600 dark:text-zinc-400">
               Arm a scenario, then do the action in the chat. Switches affect only your own account, fire once and
               expire after 10 minutes. Demo mode only.

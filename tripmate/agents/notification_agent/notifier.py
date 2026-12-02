@@ -32,12 +32,12 @@ def render(event: dict) -> tuple[str, str]:
                 if p.get("kind") == "flight" else item.get("name", "Hotel"))
         amount = Money(amount_minor=p["amount_minor"], currency=p.get("currency", "INR")).display()
         return (f"Booking confirmed: {p['booking_ref']}",
-                f"{what} is booked (DEMO, no real ticket). Paid {amount}. Reference {p['booking_ref']}.")
+                f"{what} is booked. Paid {amount}. Reference {p['booking_ref']}.")
     if kind == "booking_cancelled":
         refund = Money(amount_minor=p.get("refund_minor") or 0).display()
         return (f"Booking cancelled: {p['booking_ref']}",
-                f"{p['booking_ref']} is cancelled (DEMO). Refund: {refund}.")
-    return kind.replace("_", " ").capitalize(), "Update on your TripMate trip (DEMO)."
+                f"{p['booking_ref']} is cancelled. Refund: {refund}.")
+    return kind.replace("_", " ").capitalize(), "Update on your TripMate trip."
 
 
 async def send_email(to: str, subject: str, text: str, idempotency_key: str) -> None:

@@ -46,12 +46,9 @@ export function PaymentStep({
   }
 
   return (
-    <section className="my-3 rounded-xl border border-zinc-300 bg-white p-4 text-zinc-900 shadow-sm dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100">
+    <section className="my-3 rounded-2xl border border-line bg-raised p-4 text-ink sm:p-5">
       <header className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-base font-semibold">Pay {inr(payload.amount)}</h2>
-        <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">
-          DEMO checkout · no real money
-        </span>
       </header>
       <p className="mb-3 text-sm text-zinc-600 dark:text-zinc-400">
         {payload.description} · order <code className="text-xs">{payload.order_id}</code>
@@ -82,7 +79,7 @@ export function PaymentStep({
           onClick={() => pay("success")}
           className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
         >
-          Pay {inr(payload.amount)} (demo)
+          Pay {inr(payload.amount)}
         </button>
         <button
           type="button"

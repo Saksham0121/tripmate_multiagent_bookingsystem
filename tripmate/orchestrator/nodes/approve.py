@@ -50,7 +50,7 @@ def _card(state: TripState) -> dict:
         "relaxations_applied": state.get("relaxations_applied", []),
         "policy_notes": state.get("policy_notes", []),
         "error": state.get("approval_error"),
-        "message": "Pick one option per item and approve to book (demo).",
+        "message": "Pick one option per item and approve to book.",
     }
 
 

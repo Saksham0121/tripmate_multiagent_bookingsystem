@@ -14,7 +14,7 @@ These apply to **every task, every phase, every coding session**. If a rule bloc
 
 ## B. Money and booking safety
 
-6. **Demo mode only, for now.** No real booking, no real money. Test keys only (`rzp_test_`, `duffel_test_`). The app must refuse to start in demo mode if a live-looking key is present. Every booking reference starts with `DEMO-`, and the UI always shows the DEMO banner.
+6. **Demo mode only, for now.** No real booking, no real money. Test keys only (`rzp_test_`, `duffel_test_`). The app must refuse to start in demo mode if a live-looking key is present. Every booking reference starts with `DEMO-`. (The UI's DEMO banner and "(demo)" labels were removed at the owner's request on 2026-12-02; the backend's demo-only guards are unchanged.)
 7. **Money is integer paise (`amount_minor: int`) everywhere.** No floats for money, ever. Currency is always stored next to the amount.
 8. **No money moves without explicit user approval** through the approval step (`interrupt()`), and **every price is re-checked (`reprice`) right before payment**. A higher price or an over-budget total goes back to the user. It is never accepted automatically.
 9. **Every side effect is idempotent.** Payments, bookings, changes, cancellations and refunds use a deterministic idempotency key and a ledger row written **before** the provider call. Never blind-retry a create call after a timeout: look it up first.

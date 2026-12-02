@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import Script from "next/script";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -14,16 +15,30 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "TripMate",
-  description: "Multi-agent travel booking assistant (demo mode)",
+  description: "Search and book flights and hotels by chatting.",
 };
+
+// Follows the system theme with a `.dark` class (Tailwind and CopilotKit both read it), set before paint.
+const themeSync = `(() => {
+  const m = window.matchMedia("(prefers-color-scheme: dark)");
+  const set = () => document.documentElement.classList.toggle("dark", m.matches);
+  set();
+  m.addEventListener("change", set);
+})();`;
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
+      suppressHydrationWarning
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="flex min-h-full flex-col">
+        <Script id="theme-sync" strategy="beforeInteractive">
+          {themeSync}
+        </Script>
+        {children}
+      </body>
     </html>
   );
 }

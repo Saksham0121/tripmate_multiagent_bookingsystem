@@ -21,7 +21,7 @@ const day = (iso: string) =>
 export const bookingLine = (b: Booking) => `${b.title} · ${day(b.starts_on)} · ${inr(b.price)}`;
 
 const card =
-  "my-3 rounded-xl border border-zinc-300 bg-white p-4 text-zinc-900 shadow-sm dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100";
+  "my-3 rounded-2xl border border-line bg-raised p-4 text-ink sm:p-5";
 const primary =
   "rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50";
 const secondary =
@@ -49,7 +49,7 @@ export function CancelCard({
         {payload.refund.amount_minor < b.price.amount_minor && (
           <span className="text-zinc-600 dark:text-zinc-400"> (of {inr(b.price)} paid)</span>
         )}
-        . DEMO: no real money moves.
+        .
       </p>
       <div className="flex flex-wrap gap-2">
         <button type="button" disabled={sent} onClick={() => choose("approve")} className={primary}>

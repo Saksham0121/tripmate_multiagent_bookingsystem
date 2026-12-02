@@ -29,14 +29,14 @@ export default function LoginPage() {
   }
 
   const field =
-    "w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100";
+    "w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink";
   return (
-    <main className="flex min-h-dvh items-center justify-center bg-zinc-50 px-4 dark:bg-zinc-950">
-      <form action={submit} className="w-full max-w-sm space-y-4 rounded-xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+    <main className="flex min-h-dvh items-center justify-center bg-surface px-4">
+      <form action={submit} className="w-full max-w-sm space-y-4 rounded-2xl border border-line bg-raised p-6 text-ink">
         <div>
-          <h1 className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">TripMate</h1>
-          <p className="text-sm text-zinc-600 dark:text-zinc-400">
-            {mode === "signin" ? "Sign in to plan and book trips." : "Create an account."} Demo mode: no real bookings.
+          <h1 className="text-lg font-semibold text-ink">TripMate</h1>
+          <p className="text-sm text-muted">
+            {mode === "signin" ? "Sign in to plan and book trips." : "Create an account."}
           </p>
         </div>
         {mode === "signup" && (

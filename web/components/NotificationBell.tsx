@@ -1,5 +1,6 @@
 "use client";
 
+import { Bell } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 type Note = { id: number; title: string; body: string; read_at: string | null; created_at: string };
@@ -51,17 +52,17 @@ export function NotificationBell() {
         onClick={toggle}
         aria-label={`Notifications${notes.unread ? `, ${notes.unread} unread` : ""}`}
         aria-expanded={open}
-        className="relative rounded-lg border border-zinc-300 px-3 py-1.5 hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
+        className="relative grid size-9 place-items-center rounded-lg text-muted transition-colors hover:bg-sunken hover:text-ink"
       >
-        <span aria-hidden>🔔</span>
+        <Bell aria-hidden className="size-4" strokeWidth={1.75} />
         {notes.unread > 0 && (
-          <span className="absolute -right-1.5 -top-1.5 rounded-full bg-red-600 px-1.5 text-xs font-semibold text-white">
+          <span className="absolute top-1 right-1 grid h-4 min-w-4 place-items-center rounded-full bg-red-600 px-1 text-[0.625rem] font-semibold text-white tabular-nums">
             {notes.unread}
           </span>
         )}
       </button>
       {open && (
-        <div className="absolute right-0 z-10 mt-2 w-80 rounded-lg border border-zinc-200 bg-white p-2 text-sm shadow-lg dark:border-zinc-700 dark:bg-zinc-900">
+        <div className="absolute right-0 z-10 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-line bg-raised p-2 text-sm text-ink shadow-[0_12px_32px_-8px_oklch(0%_0_0/0.25)]">
           {notes.items.length === 0 ? (
             <p className="p-2 text-zinc-600 dark:text-zinc-400">No notifications yet.</p>
           ) : (

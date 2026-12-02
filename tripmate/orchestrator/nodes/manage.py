@@ -49,11 +49,11 @@ def make_trips(agents):
             b = BookingView.model_validate(got) if got else None
             if b is None:
                 return done(state, f"I couldn't find booking {ref} in your trips.", "not_found")
-            return done(state, "Your booking (DEMO):\n\n" + booking_line(b), "trips_shown")
+            return done(state, "Your booking:\n\n" + booking_line(b), "trips_shown")
         rows = await _bookings(agents, config)
         if not rows:
             return done(state, "You have no bookings yet.", "trips_shown")
-        return done(state, "Your bookings (DEMO):\n\n" + "\n".join(map(booking_line, rows)), "trips_shown")
+        return done(state, "Your bookings:\n\n" + "\n".join(map(booking_line, rows)), "trips_shown")
     return trips
 
 
@@ -161,7 +161,7 @@ def make_cancel_booking(agents):
         decision = interrupt({
             "type": "approve_cancel", "mode": "demo", "booking": b.model_dump(mode="json"),
             "refund": refund.model_dump(),
-            "message": f"Cancel {b.booking_ref}? You'll get {refund.display()} back (DEMO).",
+            "message": f"Cancel {b.booking_ref}? You'll get {refund.display()} back.",
         })
         decision = decision if isinstance(decision, dict) else {}
         if decision.get("action") != "approve":
@@ -177,8 +177,8 @@ def make_cancel_booking(agents):
                                               "key": key}, user_id=_user(config))
         except payments.PaymentError as e:
             return done(state, f"Cancelled **{b.booking_ref}**, but the refund of {refund.display()} couldn't be "
-                               f"sent automatically ({e}). Support will follow up (DEMO).", "booking_cancelled")
-        return done(state, f"Cancelled **{b.booking_ref}** ({b.title}). {refund.display()} has been refunded (DEMO).",
+                               f"sent automatically ({e}). Support will follow up.", "booking_cancelled")
+        return done(state, f"Cancelled **{b.booking_ref}** ({b.title}). {refund.display()} has been refunded.",
                     "booking_cancelled")
     return cancel_booking
 
@@ -207,7 +207,7 @@ async def apply_change(agents, state, config) -> dict:
         await agents.call("refund_from", {"booking_keys": old.payment_keys, "amount": quote.to_refund.model_dump(),
                                           "key": f"{key}:change_refund"}, user_id=_user(config))
         money = f"{quote.to_refund.display()} has been refunded."
-    text = (f"Changed (DEMO): **{old.booking_ref}** → **{view.booking_ref}** · {view.title} · "
+    text = (f"Changed: **{old.booking_ref}** → **{view.booking_ref}** · {view.title} · "
             f"{view.starts_on:%a %d %b}. Fare difference {quote.fare_difference.display()}, change fee "
             f"{quote.change_fee.display()}. {money}")
     return {**done(state, text, "changed"), "booking_refs": {"leg1": view.booking_ref}}
