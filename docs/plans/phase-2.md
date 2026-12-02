@@ -157,15 +157,17 @@ web/
 - [x] Tests: "cancel my Delhi hotel" with one hotel → refund quote card → approve → `CANCELLED`, refund once; two matches → choose interrupt; "what's my PNR" → lists the user's refs only; change flight to 16 Dec → card shows fare difference + ₹2,500 fee → approve → old `CHANGED`.
 
 ### P2.9 Notifications
+> **As built (2026-12-02):** `orchestrator/events.py` (`relay_outbox`, `ensure_group`, `consume_once`, `run_forever`) + `agents/notification_agent/notifier.py` (`render`, `send_email`, `handle_event`, `list_notifications`, `mark_read`). `notifications.emailed_at` makes the email once-only per event; Resend 5xx/429 leave the message pending (re-claimed with `XAUTOCLAIM` after 30 s), other 4xx (e.g. the test sender writing to a non-owner address) are logged and not retried. The user's email comes from Better Auth's `"user"` table. `RUN_EVENT_WORKER=false` in tests. API: `GET /trips`, `GET /notifications`, `POST /notifications/read`.
 - Tables: `outbox(id, event_id uuid unique, type, user_id, payload jsonb, published_at)`, `notifications(id, event_id unique, user_id, title, body, read_at, created_at)`.
 - `events.relay_outbox(pool, redis)`: loop — `SELECT … WHERE published_at IS NULL FOR UPDATE SKIP LOCKED LIMIT 50` → `XADD trip.events` → set `published_at`.
 - `events.consume(pool, redis)`: consumer group `notifier` → `notifier.handle_event(event)` → `XACK`; pending entries re-claimed on start.
 - `notifier.handle_event`: insert notification (conflict on `event_id` → skip) → Resend email to the user's email, subject `[DEMO] …`, header `Idempotency-Key: event_id`; email failure logged and retried by re-delivery, never blocks booking.
   `# shortcut: relay + consumer run as asyncio tasks inside the API process; separate worker when agents split (Phase 3)`
 - API: `GET /notifications` (latest 20 + unread count), `POST /notifications/read`.
-- [ ] Tests (real Postgres + Redis from compose; marks `db`, `redis`): booking → outbox row → relay → stream → consumer → one notification; same event delivered twice → one notification, one email call; Resend 500 → message not acked → redelivered later.
+- [x] Tests (real Postgres + Redis from compose; marks `db`, `redis`): booking → outbox row → relay → stream → consumer → one notification; same event delivered twice → one notification, one email call; Resend 500 → message not acked → redelivered later.
 
 ### P2.10 UI v2
+> **As built (2026-12-02):** My Trips is a **tab next to Chat** (not a separate `/trips` page) so its Cancel / Change date buttons can post "Cancel booking DEMO-…" / "Change booking DEMO-…" into the same conversation (`useAgent().agent.addMessage` + `copilotkit.runAgent`). `ManageCards.tsx` holds `CancelCard` + `ChooseBookingCard`; `ApprovalCard` shows the change quote per option and the amount due; `PaymentStep` is the demo checkout of the simulated gateway (no Razorpay keys). Proxies: `app/api/trips`, `app/api/notifications`, `app/api/notifications/read` via `forward()` in `lib/agent-api.ts`.
 - `ApprovalCard` (multi-item): a section per item (flight legs, hotel), one pick per item, per-item budget badge, total line with total budget status, error banner, Approve sends `{action:"approve", selections:{item_id: offer_id}}`.
 - `HotelCard` content: name, stars, rating, distance from airport, price/night, total, top 4 amenities; description as plain text.
 - `PaymentStep` (interrupt `payment`): loads `https://checkout.razorpay.com/v1/checkout.js` once, opens Checkout with `key_id`/`order_id`/`amount`, `handler` → `resolve(response)`, `modal.ondismiss` → `resolve({action:"cancel"})`. Shows "Test mode: use Razorpay test card / UPI".
@@ -173,19 +175,20 @@ web/
 - `/trips` (My Trips): table of bookings (ref, kind, route/hotel, date, price, status); Cancel/Change buttons send "Cancel booking DEMO-…" / "Change booking DEMO-…" to the agent (verify the v2 hook for sending a message first).
 - `NotificationBell` in header: polls `/api/notifications` every 10 s, unread badge, dropdown, mark read.
   `# shortcut: polling; switch to SSE if notifications need to be instant`
-- [ ] Verify in browser: full package flow with test payment; My Trips shows the bookings; bell shows confirmation; email received (Resend sandbox sends only to the Resend account's own email).
+- [x] Verify in browser: full package flow with test payment; My Trips shows the bookings; bell shows confirmation. **Not yet:** email received (Resend sandbox sends only to the Resend account's own email).
 
 ### P2.11 Conversation tests
 - `tests/conversations/test_<type>.py` for: `search_flights`, `book_flight`, `book_round_trip`, `book_multi_city`, `search_hotels`, `book_hotel`, `book_package`, `fare_question`, `modify_booking`, `cancel_booking`, `booking_status`, `list_trips`, `out_of_scope`, plus `policy_question`/`update_preferences` → "coming later". Router mocked with fixed `TripRequest`s; one live router test per type (`-m live`) checks classification of a sample sentence.
-- [ ] `make test` green offline; `uv run pytest -m live tests/conversations` green.
+> **As built:** one module `tests/conversations/test_request_types.py` (a test per type) instead of a file per type.
+- [x] `make test` green offline; `uv run pytest -m live tests/conversations` green.
 
 ## Exit criteria (from DEVELOPMENT_PLAN.md, made concrete)
-- [ ] Browser: the question's exact sentence → package approval (flight + hotel, total) → Razorpay test payment → flight `DEMO-` + hotel `DEMO-` → bell notification + `[DEMO]` email.
-- [ ] Browser: round trip, hotel-only, search-only, fare question, change, cancel, status and My Trips each work.
-- [ ] Price rise at reprice → back to approval, no order created.
-- [ ] Hotel failure after flight booked → user asked; `cancel_all` → flight cancelled + exactly one refund.
-- [ ] Duplicate Razorpay webhook → processed once.
-- [ ] User B can't see or change user A's bookings or resume A's thread.
+- [ ] Browser: the question's exact sentence → package approval (flight + hotel, total) → Razorpay test payment → flight `DEMO-` + hotel `DEMO-` → bell notification + `[DEMO]` email. *(all verified except an email arriving in an inbox: Resend's test sender only delivers to the Resend account owner's address)*
+- [x] Browser: round trip, hotel-only, search-only, fare question, change, cancel, status and My Trips each work.
+- [x] Price rise at reprice → back to approval, no order created.
+- [x] Hotel failure after flight booked → user asked; `cancel_all` → flight cancelled + exactly one refund.
+- [x] Duplicate Razorpay webhook → processed once.
+- [x] User B can't see or change user A's bookings or resume A's thread.
 
 ## Keys / setup needed from the owner
 - Razorpay **test** Key ID (`rzp_test_…`) + Key Secret (Dashboard → Test mode → Account & Settings → API Keys).

@@ -3,9 +3,9 @@
 > Updated at the **end of every coding session** (RULES.md #4).
 > Newest session log entry goes on top. Task IDs refer to [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md).
 
-**Current phase:** Phase 2 🔨 in progress (9/12 tasks, 4/6 exit criteria) — next: P2.9 notifications, P2.10 UI v2
+**Current phase:** Phase 2 🔨 in progress (12/12 tasks, 5/6 exit criteria) — open: a `[DEMO]` email actually arriving in an inbox (needs an account using the Resend owner's address)
 **Mode:** demo (no real bookings, no real money)
-**Last updated:** 2026-12-02 (session 7)
+**Last updated:** 2026-12-02 (session 8)
 
 ---
 
@@ -15,7 +15,7 @@
 |---|---|---|---|---|
 | 0. Design | ✅ Done | — | — | ARCHITECTURE.md, COMPONENTS.md |
 | 1. Foundation + flight booking slice | ✅ Done | 13 / 13 | 7 / 7 | [docs/plans/phase-1.md](docs/plans/phase-1.md) |
-| 2. Full booking engine | 🔨 In progress | 9 / 12 | 4 / 6 | [docs/plans/phase-2.md](docs/plans/phase-2.md) |
+| 2. Full booking engine | 🔨 In progress | 12 / 12 | 5 / 6 | [docs/plans/phase-2.md](docs/plans/phase-2.md) |
 | 3. Memory, policy and A2A | ⏳ Not started | 0 / 11 | 0 / 6 | — |
 | 4. Hardening and interview demo | ⏳ Not started | 0 / 10 | 0 / 5 | — |
 
@@ -50,9 +50,9 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 - [x] P2.6 Booking Agent (hotels, change, cancel)
 - [x] P2.7 Saga + reprice
 - [x] P2.8 Manage bookings paths
-- [ ] P2.9 Notifications (outbox → Redis Stream → bell + email)
-- [ ] P2.10 UI v2 (My Trips, payment, bell)
-- [ ] P2.11 Conversation tests per request type
+- [x] P2.9 Notifications (outbox → Redis Stream → bell + email)
+- [x] P2.10 UI v2 (My Trips, payment, bell)
+- [x] P2.11 Conversation tests per request type
 
 ### Phase 3: Memory, policy and A2A
 - [ ] P3.1 pgvector setup
@@ -122,6 +122,12 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 | 2026-12-02 | Bookings store `payment_keys`; refunds draw on those payments oldest first (`payments.refund_from`) | A changed flight can be paid by two payments (original + change fee); a later cancel must refund from both, exactly once |
 | 2026-12-02 | Cancel refund is quoted once (when the booking is found) and that amount is refunded on approval | The user approves a number; it can't move between the card and the click |
 | 2026-12-02 | "My Delhi hotel" = hotel within 50 km of the city's airport (`resolve_near`) | Hotel snapshots have coordinates but no city; shortcut until we store the city |
+| 2026-12-02 | Work for Phase 2 continues on branch `phase-2` (cut from `phase-1` at P2.8) | RULES #26: one branch per phase; P2.0–P2.8 were committed on `phase-1` before this was noticed |
+| 2026-12-02 | Outbox relay + notification consumer run as an asyncio task in the API process (`RUN_EVENT_WORKER`, off in tests) | Planned shortcut; a separate worker comes when agents split (Phase 3) |
+| 2026-12-02 | Email is once-only per event via `notifications.emailed_at` + Resend `Idempotency-Key: event_id`; 5xx/429 retried by redelivery, other 4xx logged and dropped | Redelivery never re-sends a sent email; a permanent refusal (test sender → non-owner address) shouldn't loop forever |
+| 2026-12-02 | Notifier reads the user's email from Better Auth's `"user"` table | Same database; the outbox stays free of PII |
+| 2026-12-02 | My Trips is a tab beside Chat, not a `/trips` page | Its Cancel/Change buttons start a chat request in the same conversation, so the agent still quotes and asks for approval |
+| 2026-12-02 | Conversation tests in one module (`tests/conversations/test_request_types.py`), one test per request type | Same coverage as one file per type, far less boilerplate |
 | 2026-12-02 | CopilotKit runtime telemetry disabled (`COPILOTKIT_TELEMETRY_DISABLED=true` in `web/.env.local`) | Privacy; nothing leaves the machine unasked |
 
 ## Blockers / open questions
@@ -189,6 +195,16 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 **Fixed:** saga message showed the internal id `stay1`; now the readable label.
 **Exit criteria met (3/6):** price rise → back to approval, no order; hotel failure → user asked, cancel all → flight cancelled + one refund per item; duplicate webhook processed once.
 **Next:** P2.1 (Better Auth + thread ownership), then P2.8 (manage bookings).
+
+### 2026-12-02: Session 8 (Phase 2, notifications + UI v2 + conversation tests)
+**Done:** P2.9 (`orchestrator/events.py` relay + Redis Stream consumer group with re-claim, `agents/notification_agent/notifier.py` in-app notification + `[DEMO]` Resend email, `notifications` table, `GET /trips`, `GET /notifications`, `POST /notifications/read`, worker task in the API lifespan). P2.10 (notification bell with unread badge, polling 10 s, closes on outside click/Escape; My Trips tab with status badges and Cancel / Change date buttons that post into the chat; `CancelCard`, `ChooseBookingCard`; change quote on the approval card; session-checked proxies). P2.11 (conversation test per request type + live router test per type). New branch `phase-2`.
+**Tests:** `uv run pytest -q` → 169 passed (new: 6 notification tests with real Postgres + Redis, 2 API tests, 15 conversation tests); `uv run pytest -q -m live tests/conversations` → 15 passed (real Groq router classifies one sentence per type). ruff clean; web `tsc` + `eslint` clean.
+**Verified in browser (Alice test account):** the interview sentence → package card → approve → demo checkout ₹7,267 → `DEMO-UFPNVS` + `DEMO-4AH8US` → bell 1 → 3 unread with both confirmations. My Trips → Cancel hotel → cancel card (refund ₹683) → cancelled, refund on the original payment. "Move my Delhi flight to the 16th" → change card (₹210 fare difference + ₹2,500 fee, pay ₹2,710) → checkout ₹2,710 → `DEMO-UFPNVS` `CHANGED` → `DEMO-0F41EJ` `CONFIRMED` (`changed_from`, 2 payment keys). Search-only, fare question (14–16 Dec), hotel-only (`DEMO-R8PNOT`), round trip (`DEMO-FOC3YT` + `DEMO-8S2Z60`, ₹12,972), "What's my PNR?" all work. Bob: 0 trips, 0 notifications, a forged `x-tripmate-user` from the browser is ignored; `/api/trips`, `/api/notifications`, `/api/notifications/read` and Python `/trips` → 401 without a session. DB: every outbox event published and turned into one notification.
+**Exit criteria (5/6):** round trip / hotel-only / search-only / fare question / change / cancel / status / My Trips in the browser ✅ (new); price rise, partial failure, duplicate webhook, user isolation ✅ (earlier sessions + this one). Criterion 1 ✅ except the email: Resend answered 403 because its test sender only delivers to the Resend account owner's address and the test accounts use made-up addresses.
+**Found and fixed:** router prompt braces broke `str.format` (20 tests failed until escaped); bell dropdown didn't close on outside click; live router tests failed intermittently because the cached LLM client outlived per-test event loops (live tests now share one loop; production uses one loop).
+**Known, not fixed:** Next.js dev warning "uncached data during prerendering" on `/` (the session check from P2.1); old booking snapshots (before P2.8) have no route, so "Change date" on them answers "cancel and book instead"; `emailed_at` is also set when Resend permanently refuses an email.
+**Blockers:** to finish criterion 1, sign up a local account with the Resend owner's email address and book once, then check the inbox.
+**Next:** close criterion 1 (email) → mark Phase 2 done → write `docs/plans/phase-3.md`.
 
 ### 2026-12-02: Session 7 (Phase 2, manage bookings)
 **Done:** P2.8 in `orchestrator/nodes/manage.py`: status/list from the ledger (no LLM); cancel = find the booking (asks `choose_booking` if several match) → `approve_cancel` card with the refund quote → sandbox cancel + refund; flight date change = search the new date (same route, stops, time of day) → approval card with fare difference + ₹2,500 fee per option → payment only if something is due → old `CHANGED`, new `CONFIRMED`, refund if the new flight is cheaper; hotel change → "cancel and rebook". Flight offers now store origin/destination; bookings store which payments paid for them; `Money.display` handles negatives; router prompt explains how to describe the booking.
