@@ -23,7 +23,8 @@ async def route(state: TripState) -> dict:
     return {"request": req.model_dump(mode="json"), "search_results": RESET, "ranked": {}, "errors": [],
             "budget_report": {}, "relaxations_applied": [], "radius_km": {}, "retry_count": 0,
             "approval_error": None, "selected": {}, "approved_total": None, "booking_key": None,
-            "booking_refs": {}, "payment": None, "payment_error": None, "status": "routed"}
+            "booking_refs": {}, "payment": None, "payment_error": None, "failed_item": None,
+            "compensation": None, "compensations_done": [], "status": "routed"}
 
 
 def after_route(state: TripState) -> str:

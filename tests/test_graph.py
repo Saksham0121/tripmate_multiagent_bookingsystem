@@ -52,8 +52,20 @@ def fakes(monkeypatch):
         return serpapi_hotels.parse_hotels(HOTEL_FIXTURE, item, geo.resolve_near(item.near))
 
     async def fake_confirm(pool, offer, user_id, key, amount=None):
-        calls["confirm"].append(key)
-        return f"DEMO-T{len(calls['confirm']):05d}"
+        kind = "flight" if hasattr(offer, "flight_numbers") else "hotel"
+        if kind in calls["fail"]:
+            raise sandbox.ProviderError(f"{kind} provider rejected the booking")
+        if key not in calls["refs"]:  # same key -> same ref, like the real sandbox
+            calls["confirm"].append(key)
+            calls["refs"][key] = f"DEMO-T{len(calls['confirm']):05d}"
+        return calls["refs"][key]
+
+    async def fake_cancel(pool, user_id, ref, refund, key):
+        calls["cancels"].setdefault(key, (ref, refund))
+
+    async def fake_refund(pool, booking_key, amount, key):
+        calls["refunds"].setdefault(key, amount)
+        return f"rfnd_{len(calls['refunds'])}"
 
     async def no_payment(pool, key):
         return calls["paid"].get(key)
@@ -67,7 +79,9 @@ def fakes(monkeypatch):
             raise payments.PaymentError("Payment could not be verified")
         return "pay_test"
 
-    calls.update(orders=[], paid={})
+    calls.update(orders=[], paid={}, fail=set(), refs={}, cancels={}, refunds={})
+    monkeypatch.setattr(sandbox, "cancel", fake_cancel)
+    monkeypatch.setattr(payments, "refund", fake_refund)
     monkeypatch.setattr(payments, "payment_for", no_payment)
     monkeypatch.setattr(payments, "create_order", fake_order)
     monkeypatch.setattr(payments, "confirm_payment", fake_confirm_payment)
@@ -354,12 +368,14 @@ async def test_cancel_at_payment_books_nothing(fakes):
 
 
 def _use_real_payments(monkeypatch):
-    for name in ("payment_for", "create_order", "confirm_payment"):
+    monkeypatch.setattr(sandbox, "cancel", ORIGINAL_CANCEL)
+    for name in ("payment_for", "create_order", "confirm_payment", "refund"):
         monkeypatch.setattr(payments, name, ORIGINAL_PAYMENTS[name])
     monkeypatch.setattr(sandbox, "confirm", ORIGINAL_CONFIRM)
 
 
-ORIGINAL_PAYMENTS = {n: getattr(payments, n) for n in ("payment_for", "create_order", "confirm_payment")}
+ORIGINAL_PAYMENTS = {n: getattr(payments, n) for n in ("payment_for", "create_order", "confirm_payment", "refund")}
+ORIGINAL_CANCEL = sandbox.cancel
 
 
 async def test_same_approval_same_keys(fakes):
@@ -369,4 +385,88 @@ async def test_same_approval_same_keys(fakes):
         g = graph()
         card = card_of(await start(g, c))
         await approve_and_pay(g, c, card)
-    assert fakes["confirm"][0] == fakes["confirm"][1]
+    assert len(fakes["confirm"]) == 1  # second run reused the same idempotency key -> same booking
+
+
+# --- saga: partial failure + compensation (P2.7) ---
+
+async def book_package_with_failure(fakes, kind="hotel"):
+    fakes["set_request"](PACKAGE)
+    fakes["fail"].add(kind)
+    g, c = graph(), cfg()
+    card = card_of(await start(g, c))
+    return g, c, card, await approve_and_pay(g, c, card)
+
+
+def amount(o):
+    return Money(**(o.get("price") if "flight_numbers" in o else o["total"]))
+
+
+async def test_hotel_failure_asks_before_undoing(fakes):
+    _, _, card, out = await book_package_with_failure(fakes)
+    pf = card_of(out)
+    hotel = card["items"][1]["options"][0]
+    assert pf["type"] == "partial_failure"
+    assert [b["item_id"] for b in pf["booked"]] == ["leg1"] and pf["booked"][0]["booking_ref"].startswith("DEMO-")
+    assert pf["failed"]["item_id"] == "stay1" and "rejected" in pf["failed"]["reason"]
+    assert Money(**pf["refund_if_keep"]) == amount(hotel)
+    assert Money(**pf["refund_if_cancel_all"]) == Money(**out["approved_total"])
+    assert fakes["cancels"] == {} and fakes["refunds"] == {}  # nothing undone yet
+
+
+async def test_keep_booked_refunds_only_the_failed_item(fakes):
+    g, c, card, _ = await book_package_with_failure(fakes)
+    out = await run(g, Command(resume={"action": "keep_booked"}), c)
+    assert out["status"] == "partially_booked" and list(out["booking_refs"]) == ["leg1"]
+    assert list(fakes["refunds"]) == [f"{out['booking_key']}:refund:stay1"]
+    assert fakes["refunds"][f"{out['booking_key']}:refund:stay1"] == amount(card["items"][1]["options"][0])
+    assert fakes["cancels"] == {}
+
+
+async def test_cancel_all_cancels_flight_and_refunds_everything(fakes):
+    g, c, card, _ = await book_package_with_failure(fakes)
+    out = await run(g, Command(resume={"action": "cancel_all"}), c)
+    bk = out["booking_key"]
+    assert out["status"] == "refunded"
+    assert list(fakes["cancels"]) == [f"{bk}:cancel:leg1"]
+    assert fakes["cancels"][f"{bk}:cancel:leg1"][1] == amount(card["items"][0]["options"][0])  # our fault: full refund
+    assert sorted(fakes["refunds"]) == [f"{bk}:refund:leg1", f"{bk}:refund:stay1"]
+    total = fakes["refunds"][f"{bk}:refund:leg1"] + fakes["refunds"][f"{bk}:refund:stay1"]
+    assert total == Money(**out["approved_total"])
+
+
+async def test_dismissing_the_question_keeps_bookings(fakes):
+    g, c, _, _ = await book_package_with_failure(fakes)
+    out = await run(g, Command(resume={"__agui_cancelled__": True}), c)
+    assert out["status"] == "partially_booked" and fakes["cancels"] == {}
+
+
+async def test_first_item_fails_refunds_all_without_asking(fakes):
+    *_, out = await book_package_with_failure(fakes, kind="flight")
+    assert "__interrupt__" not in out and out["status"] == "refunded"
+    assert out["booking_refs"] == {} and len(fakes["refunds"]) == 2
+
+
+@pytest.mark.db
+async def test_saga_with_real_gateway_refunds_exactly_once(fakes, pool, monkeypatch):
+    """cancel_all against the real sandbox + gateway; re-running compensation changes nothing."""
+    _use_real_payments(monkeypatch)
+    fakes["set_request"](PACKAGE)
+    c = cfg()
+    saver = AsyncPostgresSaver(pool)
+    await saver.setup()
+    g = build_graph(saver, pool)
+    card = card_of(await run(g, {"messages": [HumanMessage("book")]}, c))
+    pay = card_of(await run(g, Command(resume={"action": "approve", "selections": first_picks(card)}), c))
+    sandbox.FAIL_NEXT.add("hotel")
+    pf = card_of(await run(g, Command(resume=await gw.checkout(pool, pay["order_id"], "upi", "success")), c))
+    out = await run(g, Command(resume={"action": "cancel_all"}), c)
+    assert out["status"] == "refunded"
+
+    from tripmate.orchestrator.nodes.book import make_compensate  # re-run compensation (crash/retry)
+    await make_compensate(pool)((await g.aget_state(c)).values, {"configurable": {**c["configurable"],
+                                                                                "user_id": "demo-user"}})
+    flight_ref = pf["booked"][0]["booking_ref"]
+    assert (await sandbox.get_booking(pool, "demo-user", flight_ref)).status == "CANCELLED"
+    p = await gw.fetch_payment(pool, (await payments.payment_for(pool, out["booking_key"]))["payment_id"])
+    assert p["amount_refunded"] == p["amount"] and p["status"] == "refunded"

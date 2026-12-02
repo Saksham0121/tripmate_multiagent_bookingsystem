@@ -34,7 +34,10 @@ class TripState(TypedDict, total=False):
     payment: dict | None                # {order_id, payment_id} once captured
     payment_error: str | None
     booking_refs: dict[str, str]        # item_id -> DEMO- reference
+    failed_item: dict | None            # {item_id, reason} when a provider rejected a booking
+    compensation: Literal["keep_booked", "cancel_all"] | None
+    compensations_done: list[str]
     status: Literal[
         "routed", "needs_info", "out_of_scope", "unsupported", "search_failed", "no_results", "results_shown",
-        "awaiting_approval", "cancelled", "booked",
+        "awaiting_approval", "cancelled", "booked", "partially_booked", "refunded",
     ]

@@ -1,11 +1,19 @@
-"""Book approved items in order: flights (by leg) first, then hotels."""
+"""Booking saga: book items in order (flights first), ask before undoing anything, compensate idempotently.
 
+book -> (all booked) END
+     -> (an item failed) partial_failure: nothing booked yet -> refund all, no question
+                                          else interrupt: keep_booked | cancel_all  (dismiss = keep_booked)
+     -> compensate: cancels + refunds, each with its own idempotency key, safe to re-run after a crash.
+"""
+
+from langgraph.types import Command, interrupt
 from psycopg_pool import AsyncConnectionPool
 
-from tripmate.agents.booking_agent import sandbox
-from tripmate.agents.price_agent.pricing import offer_price
-from tripmate.orchestrator.nodes.common import done, offer_line, offer_of, request_of
+from tripmate.agents.booking_agent import payments, sandbox
+from tripmate.agents.price_agent.pricing import ZERO, offer_price
+from tripmate.orchestrator.nodes.common import done, item_label, offer_line, offer_of, request_of
 from tripmate.orchestrator.state import TripState
+from tripmate.shared.schemas import Money
 
 
 def booking_order(state: TripState) -> list[str]:
@@ -13,18 +21,83 @@ def booking_order(state: TripState) -> list[str]:
     return [i for i in ids if i.startswith("leg")] + [i for i in ids if not i.startswith("leg")]
 
 
+def _amount(state: TripState, item_id: str) -> Money:
+    return offer_price(offer_of(state["selected"][item_id]), request_of(state).passengers)
+
+
+def _sum(amounts: list[Money]) -> Money:
+    total = ZERO
+    for m in amounts:
+        total = total + m
+    return total
+
+
 def make_book(pool: AsyncConnectionPool):
-    async def book(state: TripState, config) -> dict:
+    async def book(state: TripState, config) -> dict | Command:
         user_id = config["configurable"].get("user_id", "demo-user")
         refs = dict(state.get("booking_refs") or {})
-        passengers = request_of(state).passengers
         for item_id in booking_order(state):
             if item_id in refs:
                 continue  # already booked before a crash/resume
-            offer = offer_of(state["selected"][item_id])
-            refs[item_id] = await sandbox.confirm(pool, offer, user_id, f"{state['booking_key']}:{item_id}",
-                                                  offer_price(offer, passengers))
+            try:
+                refs[item_id] = await sandbox.confirm(pool, offer_of(state["selected"][item_id]), user_id,
+                                                      f"{state['booking_key']}:{item_id}", _amount(state, item_id))
+            except sandbox.ProviderError as e:
+                return Command(goto="partial_failure",
+                               update={"booking_refs": refs, "failed_item": {"item_id": item_id, "reason": str(e)}})
         lines = [f"- **{refs[i]}** · {offer_line(offer_of(state['selected'][i]))}" for i in booking_order(state)]
         text = "Booked (DEMO, no real ticket or payment):\n\n" + "\n".join(lines)
         return {**done(state, text, "booked"), "booking_refs": refs}
     return book
+
+
+async def partial_failure(state: TripState) -> Command:
+    refs = state.get("booking_refs") or {}
+    if not refs:  # nothing booked: nothing to undo, just return the money
+        return Command(goto="compensate", update={"compensation": "cancel_all"})
+    items = {i.item_id: i for i in request_of(state).items}
+    unbooked = [i for i in booking_order(state) if i not in refs]
+    failed = state["failed_item"]
+    decision = interrupt({
+        "type": "partial_failure", "mode": "demo",
+        "booked": [{"item_id": i, "label": item_label(items[i]), "booking_ref": refs[i],
+                    "offer": state["selected"][i]} for i in booking_order(state) if i in refs],
+        "failed": {"item_id": failed["item_id"], "label": item_label(items[failed["item_id"]]),
+                   "reason": failed["reason"]},
+        "unbooked": unbooked,
+        "refund_if_keep": _sum([_amount(state, i) for i in unbooked]).model_dump(),
+        "refund_if_cancel_all": Money.model_validate(state["approved_total"]).model_dump(),
+        "message": "Part of your trip couldn't be booked. Keep what's booked, or cancel everything?",
+    })
+    decision = decision if isinstance(decision, dict) else {}
+    # Dismissing the question must never undo bookings (ask before undo).
+    action = "cancel_all" if decision.get("action") == "cancel_all" else "keep_booked"
+    return Command(goto="compensate", update={"compensation": action})
+
+
+def make_compensate(pool: AsyncConnectionPool):
+    async def compensate(state: TripState, config) -> dict:
+        user_id = config["configurable"].get("user_id", "demo-user")
+        key, refs = state["booking_key"], dict(state.get("booking_refs") or {})
+        cancel_all = state.get("compensation") == "cancel_all"
+        done_steps = []
+        if cancel_all:
+            for item_id, ref in refs.items():
+                # The provider failure is ours, so the traveller gets the full price back (no fare-rule fee).
+                await sandbox.cancel(pool, user_id, ref, _amount(state, item_id), f"{key}:cancel:{item_id}")
+                done_steps.append(f"cancelled {ref}")
+        to_refund = booking_order(state) if cancel_all else [i for i in booking_order(state) if i not in refs]
+        for item_id in to_refund:
+            await payments.refund(pool, key, _amount(state, item_id), f"{key}:refund:{item_id}")
+            done_steps.append(f"refunded {item_id}")
+        refunded = _sum([_amount(state, i) for i in to_refund])
+        failed = state["failed_item"]["item_id"]
+        if cancel_all:
+            text = (f"I couldn't book {failed}, so nothing is booked now. "
+                    f"{refunded.display()} has been refunded (DEMO).")
+            return {**done(state, text, "refunded"), "booking_refs": {}, "compensations_done": done_steps}
+        kept = "\n".join(f"- **{refs[i]}** · {offer_line(offer_of(state['selected'][i]))}" for i in refs)
+        text = (f"Kept your booking (DEMO):\n\n{kept}\n\nI couldn't book {failed}; "
+                f"{refunded.display()} has been refunded for it.")
+        return {**done(state, text, "partially_booked"), "compensations_done": done_steps}
+    return compensate
