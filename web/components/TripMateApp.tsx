@@ -12,12 +12,12 @@ function ApprovalInterrupt() {
     render: ({ interrupt, resolve, cancel }) => {
       // The LangGraph interrupt payload travels in metadata.langgraph.raw (ag-ui-langgraph mapping).
       const payload = (interrupt?.metadata as { langgraph?: { raw?: ApprovalPayload } } | undefined)?.langgraph?.raw;
-      if (!payload || payload.type !== "approve_flight") return <></>;
+      if (!payload || payload.type !== "approve_trip") return <></>;
       return (
         <ApprovalCard
           key={interrupt?.id}
           payload={payload}
-          onApprove={(offerId) => resolve({ action: "approve", offer_id: offerId })}
+          onApprove={(selections) => resolve({ action: "approve", selections })}
           onCancel={() => cancel()}
         />
       );
@@ -38,7 +38,7 @@ export function TripMateApp() {
         </div>
         <header className="border-b border-zinc-200 bg-white px-4 py-3 dark:border-zinc-800 dark:bg-zinc-900">
           <h1 className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">TripMate</h1>
-          <p className="text-sm text-zinc-600 dark:text-zinc-400">Search and book flights by chatting.</p>
+          <p className="text-sm text-zinc-600 dark:text-zinc-400">Search and book flights and hotels by chatting.</p>
         </header>
         <main className="mx-auto flex w-full max-w-3xl min-h-0 flex-1 flex-col px-4">
           <ApprovalInterrupt />

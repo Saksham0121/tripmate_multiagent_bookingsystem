@@ -3,10 +3,9 @@
 import { useState } from "react";
 
 type Money = { amount_minor: number; currency: string };
-export type FlightOffer = {
+type FlightOffer = {
   offer_id: string;
   airline: string;
-  airline_iata: string;
   flight_numbers: string[];
   departs_at: string;
   arrives_at: string;
@@ -14,24 +13,79 @@ export type FlightOffer = {
   duration_min: number;
   price: Money;
 };
+type HotelOffer = {
+  offer_id: string;
+  name: string;
+  stars: number | null;
+  rating: number | null;
+  distance_km: number | null;
+  price_per_night: Money;
+  total: Money;
+  amenities: string[];
+  description: string;
+};
+type ItemBudget = { status: "within" | "over" | "unknown"; gap: Money | null; cheapest: Money | null } | null;
+type CardItem = {
+  item_id: string;
+  kind: "flight" | "hotel";
+  label: string;
+  options: (FlightOffer | HotelOffer)[];
+  budget: ItemBudget;
+  item_budget: Money | null;
+};
 export type ApprovalPayload = {
-  type: "approve_flight";
+  type: "approve_trip";
   mode: string;
-  options: FlightOffer[];
-  budget: Money | null;
-  budget_status: "within" | "over" | "unknown";
-  budget_gap: Money | null;
-  relaxations_applied: string[];
+  items: CardItem[];
+  passengers: number;
+  total_budget: Money | null;
+  total_status: "within" | "over" | "unknown";
+  total_gap: Money | null;
   error: string | null;
 };
 
-// Display only: all money decisions are made server-side in integer paise.
+// Display only: every money decision is made server-side in integer paise.
 export const inr = (m: Money) =>
   new Intl.NumberFormat("en-IN", { style: "currency", currency: m.currency, maximumFractionDigits: 0 }).format(
     m.amount_minor / 100,
   );
 const hhmm = (iso: string) => iso.slice(11, 16);
 const dur = (min: number) => `${Math.floor(min / 60)}h ${min % 60}m`;
+const isFlight = (o: FlightOffer | HotelOffer): o is FlightOffer => "flight_numbers" in o;
+const priceOf = (o: FlightOffer | HotelOffer, pax: number) =>
+  isFlight(o) ? o.price.amount_minor * pax : o.total.amount_minor;
+
+function OptionBody({ o }: { o: FlightOffer | HotelOffer }) {
+  if (isFlight(o)) {
+    return (
+      <>
+        <span className="block font-medium">
+          {o.airline} · {o.flight_numbers.join(", ")}
+        </span>
+        <span className="block text-zinc-600 dark:text-zinc-400">
+          {hhmm(o.departs_at)} → {hhmm(o.arrives_at)} · {dur(o.duration_min)} ·{" "}
+          {o.stops === 0 ? "non-stop" : `${o.stops} stop${o.stops > 1 ? "s" : ""}`}
+        </span>
+      </>
+    );
+  }
+  return (
+    <>
+      <span className="block font-medium">
+        {o.name}
+        {o.stars ? ` · ${o.stars}★` : ""}
+      </span>
+      <span className="block text-zinc-600 dark:text-zinc-400">
+        {o.rating ? `Rated ${o.rating} · ` : ""}
+        {o.distance_km !== null ? `${o.distance_km.toFixed(1)} km away · ` : ""}
+        {inr(o.price_per_night)}/night
+      </span>
+      {o.amenities.length > 0 && (
+        <span className="block text-xs text-zinc-500">{o.amenities.slice(0, 4).join(" · ")}</span>
+      )}
+    </>
+  );
+}
 
 export function ApprovalCard({
   payload,
@@ -39,18 +93,25 @@ export function ApprovalCard({
   onCancel,
 }: {
   payload: ApprovalPayload;
-  onApprove: (offerId: string) => void;
+  onApprove: (selections: Record<string, string>) => void;
   onCancel: () => void;
 }) {
-  const [picked, setPicked] = useState(payload.options[0]?.offer_id);
+  const [picks, setPicks] = useState<Record<string, string>>(() =>
+    Object.fromEntries(payload.items.map((i) => [i.item_id, i.options[0]?.offer_id])),
+  );
   const [sent, setSent] = useState(false);
-  const over = (o: FlightOffer) => payload.budget && o.price.amount_minor > payload.budget.amount_minor;
+  const chosen = payload.items.map((i) => i.options.find((o) => o.offer_id === picks[i.item_id]));
+  const estimate = chosen.every(Boolean)
+    ? { amount_minor: chosen.reduce((s, o) => s + priceOf(o!, payload.passengers), 0), currency: "INR" }
+    : null;
 
   return (
     <section className="my-3 rounded-xl border border-zinc-300 bg-white p-4 text-zinc-900 shadow-sm dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100">
       <header className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-base font-semibold">Approve your flight</h2>
-        <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">DEMO · no real ticket</span>
+        <h2 className="text-base font-semibold">Approve your trip</h2>
+        <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">
+          DEMO · no real booking
+        </span>
       </header>
 
       {payload.error && (
@@ -58,69 +119,79 @@ export function ApprovalCard({
           {payload.error}
         </p>
       )}
-      {payload.budget_status === "over" && payload.budget_gap && payload.budget && (
-        <p className="mb-3 rounded bg-amber-50 p-2 text-sm text-amber-900">
-          Every matching flight is over your {inr(payload.budget)} budget. The cheapest is {inr(payload.budget_gap)}{" "}
-          over. Approve only if that is OK.
+
+      {payload.items.map((item) => (
+        <fieldset key={item.item_id} className="mb-4 space-y-2" disabled={sent}>
+          <legend className="mb-1 text-sm font-semibold">{item.label}</legend>
+          {item.budget?.status === "over" && item.budget.gap && item.item_budget && (
+            <p className="rounded bg-amber-50 p-2 text-sm text-amber-900">
+              Every option is over your {inr(item.item_budget)} budget; the cheapest is {inr(item.budget.gap)} over.
+            </p>
+          )}
+          {item.options.map((o) => {
+            const over = item.item_budget && priceOf(o, payload.passengers) > item.item_budget.amount_minor;
+            return (
+              <label
+                key={o.offer_id}
+                className={`flex cursor-pointer items-center gap-3 rounded-lg border p-3 text-sm ${
+                  picks[item.item_id] === o.offer_id
+                    ? "border-blue-600 ring-1 ring-blue-600"
+                    : "border-zinc-200 dark:border-zinc-700"
+                }`}
+              >
+                <input
+                  type="radio"
+                  name={item.item_id}
+                  value={o.offer_id}
+                  checked={picks[item.item_id] === o.offer_id}
+                  onChange={() => setPicks((p) => ({ ...p, [item.item_id]: o.offer_id }))}
+                />
+                <span className="min-w-0 flex-1">
+                  <OptionBody o={o} />
+                </span>
+                <span className="text-right">
+                  <span className="block font-semibold tabular-nums">
+                    {inr({ amount_minor: priceOf(o, payload.passengers), currency: "INR" })}
+                  </span>
+                  {over && <span className="block text-xs text-amber-700">over budget</span>}
+                </span>
+              </label>
+            );
+          })}
+        </fieldset>
+      ))}
+
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-200 pt-3 dark:border-zinc-700">
+        <p className="text-sm">
+          Estimated total <strong className="tabular-nums">{estimate ? inr(estimate) : "—"}</strong>
+          {payload.total_budget && (
+            <span className="text-zinc-600 dark:text-zinc-400"> · budget {inr(payload.total_budget)}</span>
+          )}
         </p>
-      )}
-
-      <fieldset className="space-y-2" disabled={sent}>
-        <legend className="sr-only">Flight options</legend>
-        {payload.options.map((o) => (
-          <label
-            key={o.offer_id}
-            className={`flex cursor-pointer items-center gap-3 rounded-lg border p-3 text-sm ${
-              picked === o.offer_id ? "border-blue-600 ring-1 ring-blue-600" : "border-zinc-200 dark:border-zinc-700"
-            }`}
+        <div className="flex gap-2">
+          <button
+            type="button"
+            disabled={!estimate || sent}
+            onClick={() => {
+              setSent(true);
+              onApprove(picks);
+            }}
+            className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
           >
-            <input
-              type="radio"
-              name="offer"
-              value={o.offer_id}
-              checked={picked === o.offer_id}
-              onChange={() => setPicked(o.offer_id)}
-            />
-            <span className="min-w-0 flex-1">
-              <span className="block font-medium">
-                {o.airline} · {o.flight_numbers.join(", ")}
-              </span>
-              <span className="block text-zinc-600 dark:text-zinc-400">
-                {hhmm(o.departs_at)} → {hhmm(o.arrives_at)} · {dur(o.duration_min)} ·{" "}
-                {o.stops === 0 ? "non-stop" : `${o.stops} stop${o.stops > 1 ? "s" : ""}`}
-              </span>
-            </span>
-            <span className="text-right">
-              <span className="block font-semibold tabular-nums">{inr(o.price)}</span>
-              {over(o) && <span className="block text-xs text-amber-700">over budget</span>}
-            </span>
-          </label>
-        ))}
-      </fieldset>
-
-      <div className="mt-4 flex gap-2">
-        <button
-          type="button"
-          disabled={!picked || sent}
-          onClick={() => {
-            setSent(true);
-            onApprove(picked!);
-          }}
-          className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
-        >
-          Approve &amp; book (demo)
-        </button>
-        <button
-          type="button"
-          disabled={sent}
-          onClick={() => {
-            setSent(true);
-            onCancel();
-          }}
-          className="rounded-lg border border-zinc-300 px-4 py-2 text-sm hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
-        >
-          Cancel
-        </button>
+            Approve &amp; book (demo)
+          </button>
+          <button
+            type="button"
+            disabled={sent}
+            onClick={() => {
+              setSent(true);
+              onCancel();
+            }}
+            className="rounded-lg border border-zinc-300 px-4 py-2 text-sm hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
+          >
+            Cancel
+          </button>
+        </div>
       </div>
     </section>
   );
