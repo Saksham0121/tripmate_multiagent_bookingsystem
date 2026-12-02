@@ -7,6 +7,7 @@ dependencies = [
     "ag-ui-langgraph>=0.1.0",
     "fastapi>=0.165.0",
     "httpx>=0.29.0",
+    "langfuse>=5.2.0",
     "langgraph>=1.2.25",
     "langgraph-checkpoint-postgres>=3.2.1",
     "openai>=3.62.2",

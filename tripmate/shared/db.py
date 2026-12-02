@@ -25,12 +25,17 @@ CREATE INDEX IF NOT EXISTS bookings_user_idx ON bookings (user_id, created_at DE
 """
 
 
-async def open_pool(url: str | None = None) -> AsyncConnectionPool:
-    pool = AsyncConnectionPool(
+def make_pool(url: str | None = None) -> AsyncConnectionPool:
+    """Unopened pool (autocommit + dict rows, as LangGraph's Postgres saver requires)."""
+    return AsyncConnectionPool(
         url or get_settings().database_url,
         min_size=1, max_size=10, open=False,
         kwargs={"autocommit": True, "row_factory": dict_row, "prepare_threshold": None},
     )
+
+
+async def open_pool(pool: AsyncConnectionPool | None = None) -> AsyncConnectionPool:
+    pool = pool or make_pool()
     await pool.open(wait=True, timeout=10)
     async with pool.connection() as conn:
         await conn.execute(SCHEMA)
