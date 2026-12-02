@@ -9,6 +9,35 @@
 
 ---
 
+## Resume here (read first in a new session)
+
+**Where we are:** Phases 1–3 done and on `main` (`7c84cbf`). Phase 4 is **planned only** ([docs/plans/phase-4.md](docs/plans/phase-4.md)) on branch `phase-4` (`97842f3`, not pushed). Do not start Phase 4 development until the owner says go; then begin with P4.5.
+
+**Owner inputs still needed:** `ADMIN_EMAILS` (demo panel), the Part 4 text of the interview question (P4.10). Optional: Razorpay test keys; rotate keys pasted in chat earlier.
+
+**Git workflow the owner uses:** one branch per phase (`phase-N`), one commit per task (message `feat(pX.Y): …` + `Co-Authored-By` line), PROGRESS.md updated before the last commit of a session. When a phase is done and the owner says "push to main": `git fetch`, check fast-forward, scan `git log -p origin/main..HEAD` for keys/passwords, then `git branch -f main <phase-branch> && git push origin main`. Never push without being asked.
+
+**Run it:**
+- Tests: `make up` (Postgres 55432, Redis 56379) then `uv run pytest -q` (≈ 233 offline tests, ~7 s). Live checks: `uv run pytest -q -m live …` (real Groq/Gemini; Groq rate-limits after many calls → slow fallback to Gemini).
+- Dev: `make api` (8765, all agents in-process over real A2A) + `make web` (3007). In the Claude desktop app use the `.claude/launch.json` configs `tripmate-api` / `tripmate-web`; the API has no `--reload`, so restart it after Python changes.
+- Separate agents: `make agents` (8801–8807) + API with `AGENT_CARD_URLS=…` (see README).
+- Full Docker stack: `docker compose --profile stack up -d --build --wait` (api, 7 agents, web on the same ports 8765/3007). Stop with `docker compose --profile stack down`. **It may still be running from session 10/11**: stop it before `make api`/`make web`, or they clash on 8765/3007. Next.js allows only one `next dev` per folder.
+- Demo switches today: `POST /demo/fail-next {"kind":"hotel"}` and `POST /demo/ask-next` (internal token + any user headers); P4.4 replaces them.
+
+**Test accounts** (local only, credentials in git-ignored `web/.env.local`): `TEST_USER_A_*` = Alice, `TEST_USER_B_*` = Bob (isolation checks), `TEST_USER_C_*` = the owner's real email (Resend delivers there; use only when an email must really arrive). Use Alice for browser demos.
+
+**Lessons from earlier sessions (don't relearn them):**
+- A2A data parts are protobuf `Struct` (numbers become doubles): payloads travel as JSON text (`input_json`/`output_json`). Raw JSON-RPC calls need header `A2A-Version: 1.0` and `x-tripmate-skill`.
+- Google ADK's `to_a2a` attaches routes in its lifespan; in-process it is started on first request (`_StartOnFirstRequest`).
+- The router prompt is a `str.format` template: escape braces (`{{ }}`).
+- pydantic-settings reads `.env` directly: to disable a key in tests set the env var to `""` (popping it doesn't work).
+- Several services starting together deadlock on the schema bootstrap → it runs under a Postgres advisory lock.
+- Fixtures are for 15–16 Dec 2026 and some checks use today's date: after ~12 Dec 2026 tests start failing until fixtures are re-recorded (`scripts/record_fixtures.py`, ~4 SerpApi searches; ~12 of 250 used this month).
+- Resend's test sender only delivers to the Resend account owner's address; other recipients get 403 (logged, not retried).
+- Langfuse: read traces with `GET /api/public/v2/observations` (v1 traces endpoint is gone); agent spans are named `agent.<name>.<skill>`.
+
+---
+
 ## Phase status
 
 | Phase | Status | Tasks done | Exit criteria met | Detailed plan |

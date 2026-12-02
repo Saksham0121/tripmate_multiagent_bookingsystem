@@ -2,7 +2,7 @@
 
 Before any work, read:
 1. [RULES.md](RULES.md): non-negotiable rules. Follow all of them.
-2. [PROGRESS.md](PROGRESS.md): current phase, what's done, what's next.
+2. [PROGRESS.md](PROGRESS.md): start with its **"Resume here"** section (state, how to run, workflow, lessons), then the current phase, what's done, what's next.
 3. [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md) and the current phase's `docs/plans/phase-N.md`.
 4. [ARCHITECTURE.md](ARCHITECTURE.md) / [COMPONENTS.md](COMPONENTS.md) for the design.
 
