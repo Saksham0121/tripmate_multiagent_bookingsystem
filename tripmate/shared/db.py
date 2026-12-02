@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS bookings (
     updated_at      timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS bookings_user_idx ON bookings (user_id, created_at DESC);
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'flight';
 """
 
 

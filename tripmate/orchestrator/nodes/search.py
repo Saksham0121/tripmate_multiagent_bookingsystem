@@ -1,0 +1,135 @@
+"""Parallel search (one branch per item via Send), ranking, budget report, bounded relaxation."""
+
+from langgraph.types import Send
+
+from tripmate.agents.flight_agent import serpapi as flight_agent
+from tripmate.agents.hotel_agent import serpapi_hotels as hotel_agent
+from tripmate.agents.price_agent import pricing
+from tripmate.orchestrator.nodes.common import (
+    ITEM,
+    MAX_OPTIONS,
+    done,
+    item_label,
+    offer_line,
+    offer_of,
+    request_of,
+    search_items,
+)
+from tripmate.orchestrator.ranking import filter_flights, filter_hotels, rank_flights, rank_hotels
+from tripmate.orchestrator.state import TripState
+from tripmate.shared.schemas import FlightItem
+from tripmate.shared.serpapi_client import SearchError
+
+RADII_KM = [5, 10, 20]  # hotel radius around an airport: soft constraint, widened one step per relax round
+MAX_RELAX_ROUNDS = 2
+
+
+def plan_search(state: TripState) -> list[Send]:
+    return [Send("search_item", {"item": i.model_dump(mode="json")}) for i in search_items(request_of(state))]
+
+
+async def search_item(payload: dict) -> dict:
+    item = ITEM.validate_python(payload["item"])
+    kind = "flight" if isinstance(item, FlightItem) else "hotel"
+    try:
+        offers = await (flight_agent.search_flights(item) if kind == "flight" else hotel_agent.search_hotels(item))
+        result = {"item_id": item.item_id, "kind": kind, "offers": [o.model_dump(mode="json") for o in offers]}
+    except SearchError as e:
+        result = {"item_id": item.item_id, "kind": kind, "error": str(e)}
+    return {"search_results": [result]}
+
+
+def _latest(state: TripState) -> dict[str, dict]:
+    return {r["item_id"]: r for r in state.get("search_results", [])}
+
+
+async def rank_items(state: TripState) -> dict:
+    req = request_of(state)
+    items, results = search_items(req), _latest(state)
+    ranked, relaxed, errors = {}, list(state.get("relaxations_applied", [])), []
+    for item in items:
+        res = results.get(item.item_id, {})
+        if "error" in res:
+            errors.append(f"{item.item_id}: {res['error']}")
+        offers = [offer_of(o) for o in res.get("offers", [])]
+        if isinstance(item, FlightItem):
+            best = rank_flights(filter_flights(offers, item), req.sort_by)
+            price = (lambda o: pricing.offer_price(o, req.passengers))
+            status = pricing.budget_status(price(best[0]), item.budget)[0] if best else "unknown"
+            # Airline preference is the only soft flight constraint: drop it only if that helps.
+            if item.preferred_airlines and status != "within":
+                alt = rank_flights(filter_flights(offers, item, use_airline_pref=False), req.sort_by)
+                alt_ok = alt and pricing.budget_status(price(alt[0]), item.budget)[0] == "within"
+                if alt_ok or (not best and alt):
+                    best = alt
+                    relaxed.append(f"{item.item_id}:drop_airline_preference")
+        else:
+            radius = state.get("radius_km", {}).get(item.item_id, RADII_KM[0])
+            best = rank_hotels(filter_hotels(offers, item, radius_km=radius), req.sort_by)
+        ranked[item.item_id] = best
+    report = pricing.check_budgets(items, ranked, req.total_budget, req.passengers)
+    return {"ranked": {k: [o.model_dump(mode="json") for o in v] for k, v in ranked.items()},
+            "budget_report": report.model_dump(mode="json"), "relaxations_applied": list(dict.fromkeys(relaxed)),
+            "errors": errors}
+
+
+def _relaxable(state: TripState) -> list[str]:
+    """Hotel items with offers outside the current radius but none inside it."""
+    results = _latest(state)
+    return [i.item_id for i in search_items(request_of(state))
+            if not isinstance(i, FlightItem) and not state["ranked"].get(i.item_id)
+            and results.get(i.item_id, {}).get("offers")
+            and state.get("radius_km", {}).get(i.item_id, RADII_KM[0]) < RADII_KM[-1]]
+
+
+def after_rank(state: TripState) -> str:
+    if _relaxable(state) and state.get("retry_count", 0) < MAX_RELAX_ROUNDS:
+        return "relax"
+    if any(not v for v in state["ranked"].values()):
+        return "no_results"
+    return "show_results" if request_of(state).request_type in {"search_flights", "search_hotels",
+                                                                 "fare_question"} else "approval"
+
+
+async def relax(state: TripState) -> dict:
+    radius = dict(state.get("radius_km", {}))
+    notes = list(state.get("relaxations_applied", []))
+    for item_id in _relaxable(state):
+        current = radius.get(item_id, RADII_KM[0])
+        radius[item_id] = next(r for r in RADII_KM if r > current)
+        notes.append(f"{item_id}:radius_{radius[item_id]}km")
+    return {"radius_km": radius, "retry_count": state.get("retry_count", 0) + 1, "relaxations_applied": notes}
+
+
+async def no_results(state: TripState) -> dict:
+    empty = [k for k, v in state["ranked"].items() if not v]
+    if state.get("errors") and all(any(e.startswith(k) for e in state["errors"]) for k in empty):
+        return done(state, "Sorry, search is not responding right now. Please try again in a minute.",
+                    "search_failed")
+    labels = ", ".join("flights" if k.startswith("leg") else "hotels" for k in empty)
+    return done(state, f"I couldn't find {labels} matching all your requirements. Could you relax something "
+                       "(time of day, stops, star rating or area)?", "no_results")
+
+
+def _results_text(state: TripState) -> str:
+    req = request_of(state)
+    ranked = {k: [offer_of(o) for o in v] for k, v in state["ranked"].items()}
+    if req.request_type == "fare_question":
+        lines = []
+        for item in search_items(req):
+            best = ranked.get(item.item_id)
+            lines.append(f"- {item.depart_date:%a %d %b}: {offer_line(best[0]) if best else 'no matching flights'}")
+        cheapest = min((v[0] for v in ranked.values() if v), key=lambda o: o.price.amount_minor, default=None)
+        tail = f"\n\nCheapest: {cheapest.departs_at:%a %d %b} at {cheapest.price.display()}." if cheapest else ""
+        return "Cheapest matching flight per date:\n\n" + "\n".join(lines) + tail
+    sections = []
+    for item in req.items:
+        offers = ranked.get(item.item_id, [])[:MAX_OPTIONS]
+        lines = [f"{n}. {offer_line(o)}" for n, o in enumerate(offers, 1)]
+        sections.append(f"**{item_label(item)}**\n\n" + "\n".join(lines))
+    return "Here are the best options:\n\n" + "\n\n".join(sections)
+
+
+async def show_results(state: TripState) -> dict:
+    return done(state, _results_text(state), "results_shown")
+

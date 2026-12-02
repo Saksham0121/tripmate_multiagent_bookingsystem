@@ -3,6 +3,7 @@
 from datetime import datetime, time
 from typing import Literal
 
+from tripmate.shared import geo
 from tripmate.shared.schemas import FlightItem, FlightOffer, HotelItem, HotelOffer, Money, TimeWindow
 
 # Local departure time, [start, end] inclusive. Code decides hours, never the LLM.
@@ -54,11 +55,13 @@ def budget_check(ranked: list[FlightOffer], budget: Money | None) -> tuple[Budge
 
 
 def filter_hotels(offers: list[HotelOffer], item: HotelItem, *, radius_km: float) -> list[HotelOffer]:
-    """Stars the user asked for are hard; the radius around an airport is soft (widened by the relax step)."""
+    """Stars the user asked for are hard; the radius around an airport is soft (widened by the relax step).
+    When "near" is a known place, a listing without coordinates can't be called near, so it is dropped."""
+    located = geo.resolve_near(item.near) is not None
     return [
         h for h in offers
         if (item.min_stars is None or (h.stars or 0) >= item.min_stars)
-        and (h.distance_km is None or h.distance_km <= radius_km)
+        and (not located or (h.distance_km is not None and h.distance_km <= radius_km))
     ]
 
 

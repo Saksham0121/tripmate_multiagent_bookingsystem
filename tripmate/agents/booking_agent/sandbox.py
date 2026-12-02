@@ -10,25 +10,29 @@ import string
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
+from tripmate.agents.price_agent.pricing import offer_price
 from tripmate.shared.config import get_settings
-from tripmate.shared.schemas import FlightOffer, Money
+from tripmate.shared.schemas import FlightOffer, HotelOffer, Money
 
 ALPHABET = string.ascii_uppercase + string.digits
 
 
-async def reprice(offer: FlightOffer) -> Money:
+async def reprice(offer: FlightOffer | HotelOffer) -> Money:
     # Sandbox prices don't move unless a demo scenario switch says so (Phase 4, P4.4).
-    return offer.price
+    return offer_price(offer)
 
 
-async def confirm(pool: AsyncConnectionPool, offer: FlightOffer, user_id: str, idempotency_key: str) -> str:
+async def confirm(pool: AsyncConnectionPool, offer: FlightOffer | HotelOffer, user_id: str, idempotency_key: str,
+                  amount: Money | None = None) -> str:
+    """`amount` = what the traveller pays for this item (flights: fare x passengers); defaults to one fare."""
+    kind, price = ("flight" if isinstance(offer, FlightOffer) else "hotel"), amount or offer_price(offer)
     async with pool.connection() as conn:
         await conn.execute(
-            """INSERT INTO bookings (idempotency_key, user_id, mode, status, provider, item, price_minor, currency)
-               VALUES (%s, %s, %s, 'PENDING', 'sandbox', %s, %s, %s)
+            """INSERT INTO bookings (idempotency_key, user_id, mode, status, provider, kind, item, price_minor, currency)
+               VALUES (%s, %s, %s, 'PENDING', 'sandbox', %s, %s, %s, %s)
                ON CONFLICT (idempotency_key) DO NOTHING""",
-            (idempotency_key, user_id, get_settings().tripmate_mode, Jsonb(offer.model_dump(mode="json")),
-             offer.price.amount_minor, offer.price.currency),
+            (idempotency_key, user_id, get_settings().tripmate_mode, kind, Jsonb(offer.model_dump(mode="json")),
+             price.amount_minor, price.currency),
         )
         ref = "DEMO-" + "".join(secrets.choice(ALPHABET) for _ in range(6))
         # Only the first caller moves PENDING -> CONFIRMED; everyone else reads that result.

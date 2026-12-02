@@ -1,0 +1,47 @@
+"""Router, clarifying questions and polite refusals."""
+
+from datetime import date
+
+from langchain_core.messages import AIMessage, HumanMessage
+
+from tripmate.orchestrator import router
+from tripmate.orchestrator.nodes.common import done
+from tripmate.orchestrator.state import RESET, TripState
+
+SEARCH_ONLY = {"search_flights", "search_hotels", "fare_question"}
+BOOKING = {"book_flight", "book_round_trip", "book_multi_city", "book_hotel", "book_package"}
+SUPPORTED = SEARCH_ONLY | BOOKING
+FIELD_NAMES = {"origin": "where you're flying from", "destination": "where you're flying to",
+               "depart_date": "the travel date", "near": "where you'd like to stay",
+               "check_in": "the check-in date", "nights": "how many nights"}
+
+
+async def route(state: TripState) -> dict:
+    human = [m.content for m in state["messages"][state.get("turn_start", 0):] if isinstance(m, HumanMessage)]
+    text = "\n".join(f"Message {i}: {t}" for i, t in enumerate(human, 1))
+    req = await router.route(text, date.today())
+    return {"request": req.model_dump(mode="json"), "search_results": RESET, "ranked": {}, "errors": [],
+            "budget_report": {}, "relaxations_applied": [], "radius_km": {}, "retry_count": 0,
+            "approval_error": None, "selected": {}, "approved_total": None, "booking_key": None,
+            "booking_refs": {}, "status": "routed"}
+
+
+def after_route(state: TripState) -> str:
+    req = state["request"]
+    if req["request_type"] not in SUPPORTED:
+        return "unsupported"
+    return "clarify" if req["missing_fields"] else "search"
+
+
+async def clarify(state: TripState) -> dict:
+    # Not done(): the answer to this question belongs to the same request.
+    names = [FIELD_NAMES.get(f.split(".", 1)[-1], f) for f in state["request"]["missing_fields"]]
+    return {"messages": [AIMessage(f"Could you tell me {' and '.join(dict.fromkeys(names))}?")],
+            "status": "needs_info"}
+
+
+async def unsupported(state: TripState) -> dict:
+    if state["request"]["request_type"] == "out_of_scope":
+        return done(state, "I can help with booking flights and hotels. Where would you like to go?", "out_of_scope")
+    return done(state, "That kind of request is coming in a later version of TripMate. Right now I can search and "
+                       "book flights (one-way, round trip, multi-city) and hotels, and compare dates.", "unsupported")

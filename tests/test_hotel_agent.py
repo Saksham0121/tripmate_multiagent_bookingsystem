@@ -92,3 +92,10 @@ async def test_search_error(monkeypatch):
     monkeypatch.setattr(client, "_cache_get", none)
     with pytest.raises(sh.SearchError):
         await sh.search_hotels(ITEM)
+
+
+def test_unlocated_listing_not_called_near():
+    nowhere = HOTELS[0].model_copy(update={"distance_km": None})
+    assert filter_hotels([nowhere], ITEM, radius_km=50) == []
+    elsewhere = ITEM.model_copy(update={"near": "Connaught Place"})  # not a known point: no distance filter
+    assert filter_hotels([nowhere], elsewhere, radius_km=5) == [nowhere]

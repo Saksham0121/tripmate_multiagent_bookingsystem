@@ -3,8 +3,8 @@ from datetime import date
 import pytest
 
 from tripmate.orchestrator import router
-from tripmate.orchestrator.router import RouterFlight, RouterOutput
-from tripmate.shared.schemas import FlightItem
+from tripmate.orchestrator.router import RouterFlight, RouterHotel, RouterOutput
+from tripmate.shared.schemas import FlightItem, HotelItem
 
 TODAY = date(2026, 12, 2)
 EXAMPLE = ("Book the cheapest morning flight from Mumbai to Delhi on 15 December under ₹6,000. "
@@ -15,8 +15,8 @@ def out(**flight):
     base = {"origin_iata": "BOM", "destination_iata": "DEL", "depart_date": "2026-12-15", "time_window": "morning",
                 "max_stops": 0, "budget_inr": 6000, "preferred_airlines_iata": ["6E", "AI"], "cabin": "economy"}
     base.update(flight)
-    return RouterOutput(request_type="book_flight", flights=[RouterFlight(**base)], passengers=1,
-                        sort_by="price", booking_ref=None, question=None)
+    return RouterOutput(request_type="book_flight", flights=[RouterFlight(**base)], hotels=[], passengers=1,
+                        total_budget_inr=None, flexible_days=0, sort_by="price", booking_ref=None, question=None)
 
 
 @pytest.fixture
@@ -60,8 +60,8 @@ async def test_bad_iata_is_missing(llm_returns):
 
 
 async def test_out_of_scope_has_no_items(llm_returns):
-    llm_returns(RouterOutput(request_type="out_of_scope", flights=[], passengers=1, sort_by="price",
-                             booking_ref=None, question="write a poem"))
+    llm_returns(RouterOutput(request_type="out_of_scope", flights=[], hotels=[], passengers=1, total_budget_inr=None,
+                             flexible_days=0, sort_by="price", booking_ref=None, question="write a poem"))
     req = await router.route("write a poem", TODAY)
     assert req.items == [] and req.missing_fields == []
 
@@ -74,3 +74,59 @@ async def test_live_router_example():
     assert (item.origin, item.destination, str(item.depart_date)) == ("BOM", "DEL", "2026-12-15")
     assert item.time_window == "morning" and item.max_stops == 0 and item.budget.amount_minor == 600000
     assert set(item.preferred_airlines) == {"6E", "AI"}
+
+
+def package(**hotel):
+    h = {"near": "DEL airport", "check_in": "2026-12-15", "nights": 1, "min_stars": None, "budget_per_night_inr": None}
+    h.update(hotel)
+    o = out()
+    return o.model_copy(update={"request_type": "book_package", "hotels": [RouterHotel(**h)]})
+
+
+async def test_package_has_flight_then_hotel(llm_returns):
+    llm_returns(package())
+    req = await router.route(EXAMPLE + " plus a hotel near the airport for 1 night", TODAY)
+    assert [i.item_id for i in req.items] == ["leg1", "stay1"]
+    assert isinstance(req.items[1], HotelItem) and req.items[1].nights == 1 and req.missing_fields == []
+
+
+async def test_hotel_without_nights_is_missing(llm_returns):
+    llm_returns(package(nights=None))
+    req = await router.route("x", TODAY)
+    assert req.missing_fields == ["stay1.nights"]
+
+
+async def test_package_without_hotel_details_asks(llm_returns):
+    llm_returns(out().model_copy(update={"request_type": "book_package"}))
+    req = await router.route("x", TODAY)
+    assert req.missing_fields == ["stay1.near", "stay1.check_in", "stay1.nights"]
+
+
+async def test_total_budget_in_paise(llm_returns):
+    llm_returns(package().model_copy(update={"total_budget_inr": 10000}))
+    req = await router.route("x", TODAY)
+    assert req.total_budget.amount_minor == 1000000
+
+
+async def test_fare_question_flex_capped(llm_returns):
+    llm_returns(out().model_copy(update={"request_type": "fare_question", "flexible_days": 7}))
+    req = await router.route("x", TODAY)
+    assert req.items[0].flexible_days == 2
+
+
+async def test_round_trip_two_legs(llm_returns):
+    back = RouterFlight(origin_iata="DEL", destination_iata="BOM", depart_date="2026-12-16", time_window="any",
+                        max_stops=None, budget_inr=None, preferred_airlines_iata=[], cabin="economy")
+    o = out()
+    llm_returns(o.model_copy(update={"request_type": "book_round_trip", "flights": [*o.flights, back]}))
+    req = await router.route("x", TODAY)
+    assert [(i.item_id, i.origin, i.destination) for i in req.items] == [("leg1", "BOM", "DEL"), ("leg2", "DEL", "BOM")]
+
+
+@pytest.mark.live
+async def test_live_router_package():
+    req = await router.route(EXAMPLE.replace("I prefer", "plus a hotel near the airport for 1 night. I prefer"), TODAY)
+    assert req.request_type == "book_package"
+    hotel = next(i for i in req.items if isinstance(i, HotelItem))
+    assert "DEL" in hotel.near.upper() or "DELHI" in hotel.near.upper()
+    assert str(hotel.check_in) == "2026-12-15" and hotel.nights == 1 and req.missing_fields == []

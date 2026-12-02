@@ -57,7 +57,7 @@ def _item_budget(item: FlightItem | HotelItem) -> Money | None:
     return None
 
 
-def _status(amount: Money, budget: Money | None) -> tuple[Status, Money | None]:
+def budget_status(amount: Money, budget: Money | None) -> tuple[Status, Money | None]:
     if budget is None:
         return "unknown", None
     if amount.amount_minor <= budget.amount_minor:
@@ -75,9 +75,9 @@ def check_budgets(items: list[FlightItem | HotelItem], ranked: dict[str, list[Fl
             continue
         cheapest = min((offer_price(o, passengers) for o in offers), key=lambda m: m.amount_minor)
         cheapest_sum = cheapest_sum + cheapest
-        status, gap = _status(cheapest, _item_budget(item))
+        status, gap = budget_status(cheapest, _item_budget(item))
         report[item.item_id] = ItemBudget(status=status, gap=gap, cheapest=cheapest)
-    total_status, total_gap = _status(cheapest_sum, total_budget) if complete else ("unknown", None)
+    total_status, total_gap = budget_status(cheapest_sum, total_budget) if complete else ("unknown", None)
     return BudgetReport(items=report, total_status=total_status, total_gap=total_gap)
 
 

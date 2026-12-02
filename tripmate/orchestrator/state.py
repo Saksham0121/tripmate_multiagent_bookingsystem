@@ -5,20 +5,34 @@ from typing import Annotated, Literal, TypedDict
 from langchain_core.messages import AnyMessage
 from langgraph.graph.message import add_messages
 
+RESET = {"__reset__": True}
+
+
+def merge_results(old: list[dict] | None, new: list[dict] | dict) -> list[dict]:
+    """Parallel search branches append; the router starts each request with RESET."""
+    if new == RESET:
+        return []
+    return [*(old or []), *new]
+
 
 class TripState(TypedDict, total=False):
     messages: Annotated[list[AnyMessage], add_messages]
     turn_start: int                     # index of the first message of the current request
+    owner_id: str                       # user who started this thread (P2.1)
     request: dict                       # TripRequest
-    flight_options: list[dict]          # FlightOffer, all items
+    search_results: Annotated[list[dict], merge_results]  # {item_id, kind, offers | error}
     errors: list[str]
-    ranked: list[dict]                  # FlightOffer, filtered + sorted
-    budget_status: Literal["within", "over", "unknown"]
-    budget_gap: dict | None             # Money
+    ranked: dict[str, list[dict]]       # item_id -> FlightOffer/HotelOffer dicts, best first
+    budget_report: dict                 # pricing.BudgetReport
     relaxations_applied: list[str]
+    radius_km: dict[str, int]           # hotel item_id -> current search radius (soft, widened by `relax`)
+    retry_count: int                    # relax rounds this request (bounded)
     approval_error: str | None
-    selected: dict | None               # FlightOffer the user approved
+    selected: dict[str, dict]           # item_id -> offer the user approved
     approved_total: dict | None         # Money the user saw
     booking_key: str | None             # idempotency key, fixed at approval time
-    booking_ref: str | None
-    status: str
+    booking_refs: dict[str, str]        # item_id -> DEMO- reference
+    status: Literal[
+        "routed", "needs_info", "out_of_scope", "unsupported", "search_failed", "no_results", "results_shown",
+        "awaiting_approval", "cancelled", "booked",
+    ]
