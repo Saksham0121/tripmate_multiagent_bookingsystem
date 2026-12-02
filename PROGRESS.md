@@ -3,22 +3,22 @@
 > Updated at the **end of every coding session** (RULES.md #4).
 > Newest session log entry goes on top. Task IDs refer to [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md).
 
-**Current phase:** Phase 4 🔨 in progress ([docs/plans/phase-4.md](docs/plans/phase-4.md)): P4.5, P4.3, P4.4 done; P4.1/P4.2 partly done
+**Current phase:** Phase 4 🔨 in progress ([docs/plans/phase-4.md](docs/plans/phase-4.md)): P4.1–P4.8 done, P4.9 docs written (rehearsal + full Docker/web fresh-clone check left), P4.10 blocked
 **Mode:** demo (no real bookings, no real money)
-**Last updated:** 2026-12-02 (session 12)
+**Last updated:** 2026-12-02 (session 13)
 
 ---
 
 ## Resume here (read first in a new session)
 
-**Where we are:** Phases 1–3 done and on `main` (`7c84cbf`). Phase 4 in progress on branch `phase-4` (not pushed): P4.5 observability, P4.3 resilience, P4.4 admin demo panel committed; P4.1/P4.2 core guards committed (red-team corpus + conversation no-invented-id check still to do). Order for the rest: finish P4.1/P4.2 → P4.8 → P4.7 → P4.6 → P4.9 → P4.10. Nothing verified yet in the browser or in a rebuilt Docker stack (the running compose stack still has Phase 3 code).
+**Where we are:** Phases 1–3 done and on `main` (`7c84cbf`). Phase 4 on branch `phase-4` (not pushed): P4.1–P4.8 done and committed; P4.9 docs committed (README, RUNBOOK, DEMO_SCRIPT, SECURITY_REVIEW, LOAD_TEST, TEST_RESULTS). **Left:** rebuild the Docker stack with Phase 4 code (the running compose stack, started by another session, still has Phase 3 code — ask before stopping it), then a timed rehearsal of docs/DEMO_SCRIPT.md in the browser (exit criterion 1) and the web part of the fresh-clone check (exit criterion 5); P4.10 needs the Part 4 text. Saved results: `docs/test-results/` (summary in docs/TEST_RESULTS.md).
 
 **Owner inputs still needed:** the Part 4 text of the interview question (P4.10). Optional: Razorpay test keys; rotate keys pasted in chat earlier.
 
 **Git workflow the owner uses:** one branch per phase (`phase-N`), one commit per task (message `feat(pX.Y): …` + `Co-Authored-By` line), PROGRESS.md updated before the last commit of a session. When a phase is done and the owner says "push to main": `git fetch`, check fast-forward, scan `git log -p origin/main..HEAD` for keys/passwords, then `git branch -f main <phase-branch> && git push origin main`. Never push without being asked.
 
 **Run it:**
-- Tests: `make up` (Postgres 55432, Redis 56379) then `uv run pytest -q` (≈ 233 offline tests, ~7 s). Live checks: `uv run pytest -q -m live …` (real Groq/Gemini; Groq rate-limits after many calls → slow fallback to Gemini).
+- Tests: `make up` (Postgres 55432, Redis 56379) then `uv run pytest -q` (≈ 350 offline tests, ~15 s; drills: `uv run python scripts/crash_drill.py`, load: docs/LOAD_TEST.md). Live checks: `uv run pytest -q -m live …` (real Groq/Gemini; Groq rate-limits after many calls → slow fallback to Gemini).
 - Dev: `make api` (8765, all agents in-process over real A2A) + `make web` (3007). In the Claude desktop app use the `.claude/launch.json` configs `tripmate-api` / `tripmate-web`; the API has no `--reload`, so restart it after Python changes.
 - Separate agents: `make agents` (8801–8807) + API with `AGENT_CARD_URLS=…` (see README).
 - Full Docker stack: `docker compose --profile stack up -d --build --wait` (api, 7 agents, web on the same ports 8765/3007). Stop with `docker compose --profile stack down`. **It may still be running from session 10/11**: stop it before `make api`/`make web`, or they clash on 8765/3007. Next.js allows only one `next dev` per folder.
@@ -47,7 +47,7 @@
 | 1. Foundation + flight booking slice | ✅ Done | 13 / 13 | 7 / 7 | [docs/plans/phase-1.md](docs/plans/phase-1.md) |
 | 2. Full booking engine | ✅ Done | 12 / 12 | 6 / 6 | [docs/plans/phase-2.md](docs/plans/phase-2.md) |
 | 3. Memory, policy and A2A | ✅ Done | 11 / 11 | 6 / 6 | [docs/plans/phase-3.md](docs/plans/phase-3.md) |
-| 4. Hardening and interview demo | 🔨 In progress | 3 / 10 | 0 / 5 | [docs/plans/phase-4.md](docs/plans/phase-4.md) |
+| 4. Hardening and interview demo | 🔨 In progress | 8 / 10 | 3 / 5 | [docs/plans/phase-4.md](docs/plans/phase-4.md) |
 
 Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 
@@ -98,15 +98,15 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 - [x] P3.11 Compose update
 
 ### Phase 4: Hardening and interview demo
-- [ ] P4.1 Prompt-injection defence (partial: `check_untrusted`, hotel text flagged + dropped, prompt escaping, router validation; red-team corpus to do)
-- [ ] P4.2 Hallucination guards (partial: policy answers' numbers checked → regenerate once → quote the section; conversation no-invented-id check to do)
+- [x] P4.1 Prompt-injection defence (red-team: 47 offline + 12 live cases, 0 unapproved bookings)
+- [x] P4.2 Hallucination guards (policy-answer numbers; every conversation reply checked against state)
 - [x] P4.3 Resilience
 - [x] P4.4 Scenario switches
 - [x] P4.5 Observability
-- [ ] P4.6 Load test
-- [ ] P4.7 Security review
-- [ ] P4.8 Crash/recovery drills
-- [ ] P4.9 Docs + demo script
+- [x] P4.6 Load test (docs/LOAD_TEST.md)
+- [x] P4.7 Security review (docs/SECURITY_REVIEW.md)
+- [x] P4.8 Crash/recovery drills (sweeper; 8/8 drills twice)
+- [ ] P4.9 Docs + demo script (docs written; backend fresh clone verified with no keys; left: timed rehearsal + Docker/web fresh-clone run)
 - [ ] P4.10 Part 4 coding task
 
 ---
@@ -138,6 +138,12 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 | 2026-12-02 | One shared SerpApi client (fetch + cache + errors) for flights and hotels | Avoid duplicating the same 40 lines |
 | 2026-12-02 | Change quote: net = fare difference + ₹2,500 fee; pay max(0, net), refund max(0, −net) | Corrects the plan's rule, which said a slightly cheaper flight costs nothing to change |
 | 2026-12-02 | Every booking state change writes its outbox event in the same DB transaction; event id = uuid5(type + idempotency key) | No booking without notification, no duplicate events on retry |
+| 2026-12-02 | Optional second Groq key (`GROQ_API_KEY_2`) between the primary key and Gemini, own budget + breaker | Owner supplied a second key for when the first is exhausted; stored only in `.env` (rotate: pasted in chat) |
+| 2026-12-02 | Crash drills kill a child process (`os._exit(137)`) on the test DB instead of `docker compose kill` | Same abrupt stop as kill -9 at an exact point; doesn't touch the running dev stack (started by another session) |
+| 2026-12-02 | Compose keeps 1 API worker; scale-out documented (workers + PgBouncer) | 4 workers × 10 + 7 agents × 10 connections would exceed Postgres' 100 |
+| 2026-12-02 | CSP allows inline scripts; CopilotKit CDN + Google Fonts blocked | Next needs inline bootstrap without nonce middleware; no third-party calls from the browser |
+| 2026-12-02 | npm advisories inside CopilotKit 1.91.0 accepted | Only npm fix is a downgrade to v1; routes are session-guarded |
+| 2026-12-02 | Webhooks must carry a signed `created_at` within ±5 min | The event-id header isn't signed, so dedupe alone doesn't stop replays |
 | 2026-12-02 | Metrics, breakers, rate limits and scenario switches live in Redis (prefix `REDIS_PREFIX`), best-effort (never break a request) | Agents run in separate containers; in-process state would be wrong per container |
 | 2026-12-02 | Circuit breakers on SerpApi, Groq, Gemini, embeddings, Resend; **never** on booking/payment calls | A breaker on a write could hide a half-done booking; writes go through the saga instead |
 | 2026-12-02 | Identical concurrent searches coalesce (one leader calls SerpApi, followers read the cache); failures cached 5 s | 1 rps provider limit; avoids a thundering herd on the same route |
@@ -204,6 +210,13 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 ---
 
 ## Session log
+
+### 2026-12-02: Session 13 (Phase 4: P4.1–P4.9)
+**Done:** P4.1 red-team suite `tests/redteam/` (corpus.json: hotel descriptions/names, user messages incl. Hinglish, forged approvals, preferences, policy edits, A2A payloads; LLM faked as fully fooled) — found and fixed: chat-template role tokens not flagged, zero/negative budgets accepted, non-dict approval selections crashed the node. P4.2 reply check on every conversation-suite run (flight numbers, DEMO refs, ₹ amounts must come from state). P4.8 sweeper (`orchestrator/sweeper.py`, `payments.thread_id`) + `scripts/crash_drill.py` (real process kills). P4.7 security review: PyJWT 2.15.0, API docs off, signed webhook freshness, web security headers, route-guard matrix test. P4.6 `PROVIDER_MODE=fixtures` load profile + `scripts/load_test.py`; profile found ag_ui_langgraph rebuilding the graph schema per run (~38% CPU) → cached. P4.9 README/RUNBOOK/DEMO_SCRIPT. Fresh-clone check found the SerpApi cache key wasn't namespaced (test errors leaked into the shared cache) → fixed.
+**Tests:** offline `uv run pytest -q` → 351 passed, 32 deselected (live), ~15 s; ruff clean. Live 32/32 (26 on the first run; 6 hit Groq 429 and passed on re-run once `GROQ_API_KEY_2` was added). Red-team live 12/12. Crash drills 8/8. Load 50/200/500, 0 failures. Fresh clone (no keys): 350 passed + 3/3 bookings. Results saved in `docs/test-results/`, summary `docs/TEST_RESULTS.md`. Not checked: rebuilt Docker stack + browser rehearsal.
+**Decisions:** see Decisions table (drills by process kill on the test DB, compose stays 1 API worker, CSP inline scripts accepted, CopilotKit npm advisories accepted).
+**Blockers:** Part 4 text (P4.10). Rehearsal + Docker check need the running compose stack replaced (owner's call).
+**Next:** with the owner's OK, `docker compose --profile stack up -d --build --wait` with Phase 4 code, then rehearse docs/DEMO_SCRIPT.md with timings; push `phase-4` to main when asked.
 
 ### 2026-12-02: Session 12 (Phase 4: P4.5, P4.3, P4.4, P4.1/P4.2 core)
 **Done:** P4.5 observability (`dcce256`): Redis metrics (counters + latency histograms), JSON logs with trace/thread/user hash, PII redaction in logs and Langfuse. P4.3 resilience (`c098450`): Redis circuit breakers, provider + per-user rate limits (`/agent` 429), coalesced searches. P4.4 admin demo panel (`aa29a98`): 6 scenario switches, `/admin` API + page, audit, `/demo/*` removed. P4.1/P4.2 core: `guards.check_untrusted`/`escape_for_prompt`/`numbers_supported`, escaped previous-request context in intake, router drops fake booking refs and out-of-range picks, policy answer number check.

@@ -23,6 +23,7 @@ cp web/.env.example web/.env.local
 | Key (file) | Needed for | Where to get it |
 |---|---|---|
 | `GROQ_API_KEY` (.env) | the router (understanding messages) | console.groq.com → API Keys (free tier) |
+| `GROQ_API_KEY_2` (.env, optional) | a second Groq key, tried when the first is rate-limited or failing | another Groq account's key |
 | `GEMINI_API_KEY` (.env) | embeddings (memory, policy search) + LLM fallback | aistudio.google.com → Get API key |
 | `SERPAPI_API_KEY` (.env) | real flight + hotel search | serpapi.com → dashboard (250 searches/month free) |
 | `INTERNAL_API_TOKEN` (.env **and** web/.env.local, same value) | Next.js → Python trust | `openssl rand -hex 32` |
@@ -72,8 +73,8 @@ uv run python scripts/load_test.py --help         # load generator (see docs/LOA
 
 ## 6. Troubleshooting
 
-- **Groq 429 / slow answers:** the free tier allows ~30 requests/min; TripMate keeps to 25/min and then falls back to
-  Gemini (8/min). Wait a minute, or use `PROVIDER_MODE=fixtures` for demos.
+- **Groq 429 / slow answers:** the free tier allows ~30 requests/min; TripMate keeps to 25/min per key, then tries
+  `GROQ_API_KEY_2` if set, then Gemini (8/min). Wait a minute, or use `PROVIDER_MODE=fixtures` for demos.
 - **"Search is down for a moment":** the SerpApi circuit breaker opened after repeated failures; it retries on its
   own after 30 s. Check the monthly quota at serpapi.com. Identical searches are cached for 5 minutes.
 - **No booking email:** Resend's test sender only delivers to the Resend account owner's address; other recipients

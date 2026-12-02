@@ -56,7 +56,7 @@ SELECT event_id, count(*) FROM notifications GROUP BY 1 HAVING count(*) > 1;    
 
 - **SerpApi:** after 5 failures in 60 s the breaker opens for 30 s and users get "search is down" immediately; one
   probe then closes it. Quota: 250/month, check serpapi.com. Searches are cached 5 min and coalesced.
-- **Groq:** local budget 25 requests/min → then Gemini (8/min). Both down → the run ends with an error in the chat;
+- **Groq:** local budget 25 requests/min per key → the second key (`GROQ_API_KEY_2`, if set) → then Gemini (8/min). All down → the run ends with an error in the chat;
   nothing is searched or booked. Policy rules unreadable → "I can't check the travel policy right now, so I won't
   search yet" (fail closed).
 - **Gemini embeddings:** preferences and "like my X trip" degrade (searches still work).
