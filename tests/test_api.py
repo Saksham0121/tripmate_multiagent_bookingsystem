@@ -77,7 +77,7 @@ def test_other_users_thread_is_forbidden_and_untouched(client):
 @pytest.mark.db
 def test_demo_switch_and_checkout_need_auth(client):
     c, _ = client
-    assert c.post("/demo/fail-next", json={"kind": "hotel"}).status_code == 401
+    assert c.post("/admin/scenarios/hotel_fail", json={"action": "arm"}).status_code == 401
     assert c.post("/sandbox-pay/checkout", json={"order_id": "x", "method": "upi", "outcome": "success"}).status_code == 401
 
 

@@ -19,3 +19,23 @@ export async function forward(request: Request, path: string, method: "GET" | "P
   const res = await fetch(`${API_BASE}${path}`, { method, headers: internalHeaders(session), cache: "no-store" });
   return new Response(await res.text(), { status: res.status, headers: { "content-type": "application/json" } });
 }
+
+export function isAdmin(email: string | undefined): boolean {
+  // shortcut: allow-list in env; move to Better Auth roles when there is more than one admin
+  const admins = (process.env.ADMIN_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
+  return !!email && admins.includes(email.toLowerCase());
+}
+
+// Admin-only proxy: the session must belong to an admin here AND Python re-checks the verified email.
+export async function forwardAdmin(request: Request, path: string) {
+  const session = await auth.api.getSession({ headers: request.headers });
+  if (!session) return Response.json({ error: "sign in required" }, { status: 401 });
+  if (!isAdmin(session.user.email)) return Response.json({ error: "admins only" }, { status: 403 });
+  const init: RequestInit = { method: request.method, headers: internalHeaders(session), cache: "no-store" };
+  if (request.method === "POST") {
+    init.body = await request.text();
+    (init.headers as Record<string, string>)["content-type"] = "application/json";
+  }
+  const res = await fetch(`${API_BASE}/admin/${path}`, init);
+  return new Response(await res.text(), { status: res.status, headers: { "content-type": "application/json" } });
+}

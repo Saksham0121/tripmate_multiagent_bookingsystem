@@ -78,6 +78,13 @@ CREATE TABLE IF NOT EXISTS refunds (
     amount_minor    bigint NOT NULL,
     created_at      timestamptz NOT NULL DEFAULT now()
 );
+CREATE TABLE IF NOT EXISTS scenario_audit (
+    id       bigserial PRIMARY KEY,
+    user_id  text NOT NULL,
+    scenario text NOT NULL,
+    action   text NOT NULL,
+    at       timestamptz NOT NULL DEFAULT now()
+);
 CREATE TABLE IF NOT EXISTS webhook_events (
     event_id    text PRIMARY KEY,
     type        text NOT NULL,

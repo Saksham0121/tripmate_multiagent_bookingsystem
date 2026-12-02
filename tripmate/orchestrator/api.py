@@ -7,6 +7,7 @@ Only the Next.js server calls this API (internal token + verified user id), exce
 import asyncio
 import contextlib
 from contextlib import asynccontextmanager
+from dataclasses import asdict
 from typing import Annotated, Literal
 
 from ag_ui.core import RunAgentInput
@@ -16,16 +17,15 @@ from fastapi.responses import StreamingResponse
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from pydantic import BaseModel
 
-from tripmate.agents.booking_agent import payments, sandbox, sandbox_pay
-from tripmate.agents.hotel_agent import adk_agent as adk_hotel
+from tripmate.agents.booking_agent import payments, sandbox_pay
 from tripmate.orchestrator import events
 from tripmate.orchestrator.agents import directory
 from tripmate.orchestrator.graph import build_graph
-from tripmate.shared import resilience
-from tripmate.shared.auth import UserContext, verify_internal
+from tripmate.shared import metrics, resilience, scenarios
+from tripmate.shared.auth import UserContext, require_admin, verify_internal
 from tripmate.shared.config import UnsafeConfigError, assert_safe_mode, get_settings
 from tripmate.shared.db import open_pool
-from tripmate.shared.logs import bind, setup_logging, unbind
+from tripmate.shared.logs import bind, setup_logging, unbind, user_hash
 from tripmate.shared.tracing import TracedLangGraphAgent, init_tracing
 
 setup_logging()
@@ -38,6 +38,7 @@ if len(settings.agent_jwt_secret) < 32:
     raise UnsafeConfigError("AGENT_JWT_SECRET must be set (32+ chars)")
 state: dict = {}
 CurrentUser = Annotated[UserContext, Depends(verify_internal)]
+AdminUser = Annotated[UserContext, Depends(require_admin)]
 
 
 @asynccontextmanager
@@ -165,25 +166,47 @@ async def payment_webhook(request: Request) -> dict:
     return {"status": result}
 
 
-@app.post("/demo/ask-next")
-async def demo_ask_next(user: CurrentUser) -> dict:
-    """Demo switch: the Hotel Agent's next search asks its tie-break question (shows A2A input-required live).
-    shortcut: process-wide and any signed-in user; the admin demo panel (P4.4) replaces it."""
+@app.get("/admin/scenarios")
+async def admin_scenarios(user: AdminUser) -> dict:
+    """Demo panel: every switch, what it shows, and how many shots are armed for this admin."""
     if settings.tripmate_mode != "demo":
         raise HTTPException(404)
-    adk_hotel.ASK_NEXT.add("search_hotels")
-    return {"ask_next": True}
+    armed = await scenarios.armed(user.user_id)
+    return {"scenarios": [{**asdict(s), "armed": armed.get(s.id, 0)} for s in scenarios.SCENARIOS.values()]}
 
 
-class FailNextIn(BaseModel):
-    kind: Literal["flight", "hotel"]
+class ScenarioIn(BaseModel):
+    action: Literal["arm", "disarm"]
 
 
-@app.post("/demo/fail-next")
-async def demo_fail_next(body: FailNextIn, user: CurrentUser) -> dict:
-    """Demo scenario switch: the next booking of this kind is rejected by the sandbox provider. Demo mode only.
-    shortcut: any signed-in user and process-wide; the admin-only demo panel (P4.4) replaces it."""
+@app.post("/admin/scenarios/{scenario_id}")
+async def admin_set_scenario(scenario_id: str, body: ScenarioIn, user: AdminUser) -> dict:
     if settings.tripmate_mode != "demo":
         raise HTTPException(404)
-    sandbox.FAIL_NEXT.add(body.kind)
-    return {"fail_next": sorted(sandbox.FAIL_NEXT)}
+    if scenario_id not in scenarios.SCENARIOS:
+        raise HTTPException(404, "unknown scenario")
+    if body.action == "arm":
+        await scenarios.arm(user.user_id, scenario_id)
+    else:
+        await scenarios.disarm(user.user_id, scenario_id)
+    async with state["pool"].connection() as conn:  # who flipped what, when (audited)
+        await conn.execute("INSERT INTO scenario_audit (user_id, scenario, action) VALUES (%s, %s, %s)",
+                           (user.user_id, scenario_id, body.action))
+    return {"scenario": scenario_id, "armed": (await scenarios.armed(user.user_id)).get(scenario_id, 0)}
+
+
+@app.get("/admin/audit")
+async def admin_audit(user: AdminUser) -> list[dict]:
+    async with state["pool"].connection() as conn:
+        rows = await (await conn.execute(
+            "SELECT user_id, scenario, action, at FROM scenario_audit ORDER BY id DESC LIMIT 50")).fetchall()
+    return [{"user_hash": user_hash(r["user_id"]), "scenario": r["scenario"], "action": r["action"],
+             "at": r["at"].isoformat()} for r in rows]
+
+
+@app.get("/admin/metrics")
+async def admin_metrics(user: AdminUser) -> dict:
+    snap = await metrics.snapshot()
+    names = ["serpapi", "llm-groq", "llm-gemini", "embeddings", "resend"]
+    snap["breakers"] = {n: await resilience.breaker(n).state() for n in names}
+    return snap

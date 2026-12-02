@@ -36,7 +36,7 @@ from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 
-from tripmate.shared import logs
+from tripmate.shared import logs, scenarios
 from tripmate.shared.agent_auth import AuthError, verify
 from tripmate.shared.tracing import agent_span
 
@@ -147,10 +147,12 @@ def token_check(name: str, scopes: dict[str, str], rpc_path: str = RPC_PATH):
             except AuthError as e:
                 return JSONResponse({"error": e.detail}, status_code=e.status)
             token = logs.bind(agent=name, user_id=claims.get("sub"), skill=request.headers[SKILL_HEADER])
+            acting = scenarios.acting_user.set(claims.get("sub"))
             try:
                 with agent_span(f"agent.{name}.{request.headers[SKILL_HEADER]}", dict(request.headers)):
                     return await call_next(request)
             finally:
+                scenarios.acting_user.reset(acting)
                 logs.unbind(token)
         return await call_next(request)
     return authenticate

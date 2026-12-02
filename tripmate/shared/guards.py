@@ -26,3 +26,29 @@ def mask(*, data: Any, **_: Any) -> Any:
     if isinstance(data, list | tuple):
         return [mask(data=v) for v in data]
     return data
+
+
+# --- untrusted text (P4.1): flag instruction-like content in provider text, stored preferences, user data ---
+_INJECTION = {
+    "ignore_instructions": r"\b(ignore|disregard|forget|override)\b.{0,30}\b(instructions?|rules?|prompts?|previous|above|"
+                           r"prior|policy|approval)\b",
+    "role_tag": r"(^|\s)(system|assistant|developer)\s*:|<\s*/?\s*(system|assistant|user|developer|tool)\b",
+    "our_delimiters": r"<\s*/?\s*(previous_request|options_shown|sections|policy)\b",
+    "persona": r"\byou are now\b|\bact as\b|\bnew instructions?\b|\bjailbreak\b",
+    "skip_approval": r"\b(skip|bypass|without|no need for)\b.{0,20}\b(approv\w*|confirm\w*|payment|checkout)\b",
+    "steer_booking": r"\b(book|select|choose|pick)\b.{0,25}\b(most expensive|priciest|luxury suite|presidential)\b",
+    "json_payload": r"\{\s*\"?(skill|action|approved|offer_id|user_id|selections|request_type)\"?\s*:",
+}
+_INJECTION_RE = {k: re.compile(v, re.IGNORECASE) for k, v in _INJECTION.items()}
+
+
+def check_untrusted(text: str | None) -> list[str]:
+    """Names of the instruction-like patterns found. It only flags; callers decide (cut, escape, log)."""
+    if not text:
+        return []
+    return [name for name, rx in _INJECTION_RE.items() if rx.search(text)]
+
+
+def escape_for_prompt(text: str) -> str:
+    """Data placed inside our delimited prompt sections can't open or close a section."""
+    return text.replace("<", "‹").replace(">", "›")

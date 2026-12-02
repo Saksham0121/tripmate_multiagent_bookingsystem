@@ -21,3 +21,17 @@ def verify_internal(request: Request) -> UserContext:
     if not token or not hmac.compare_digest(sent.encode(), f"Bearer {token}".encode()) or not user_id:
         raise HTTPException(401, "unauthorised")
     return UserContext(user_id=user_id, email=request.headers.get("x-tripmate-email", ""))
+
+
+def is_admin(email: str) -> bool:
+    # shortcut: allow-list in config; move to Better Auth roles/organisations when there is more than one admin
+    admins = {e.strip().lower() for e in get_settings().admin_emails.split(",") if e.strip()}
+    return bool(email) and email.lower() in admins
+
+
+def require_admin(request: Request) -> UserContext:
+    """Internal auth first (401), then the verified email must be on ADMIN_EMAILS (403)."""
+    user = verify_internal(request)
+    if not is_admin(user.email):
+        raise HTTPException(403, "admins only")
+    return user

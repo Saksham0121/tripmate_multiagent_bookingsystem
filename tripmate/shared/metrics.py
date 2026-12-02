@@ -3,6 +3,7 @@
 Best effort: a metrics failure never breaks the request that records it. `snapshot()` backs GET /admin/metrics.
 """
 
+import asyncio
 import logging
 import time
 from contextlib import asynccontextmanager
@@ -30,6 +31,19 @@ async def observe(metric: str, ms: float, **labels) -> None:
         await redis_client.get().hincrby(redis_client.key("metrics", "hist"), f"{_name(metric, labels)}|{bucket}", 1)
     except Exception as e:  # noqa: BLE001
         log.debug("metric %s not recorded: %s", metric, e)
+
+
+_background: set = set()
+
+
+def inc_soon(metric: str, **labels) -> None:
+    """inc() from synchronous code (parsers): scheduled on the running loop, never awaited, never raises."""
+    try:
+        task = asyncio.get_running_loop().create_task(inc(metric, **labels))
+        _background.add(task)
+        task.add_done_callback(_background.discard)
+    except RuntimeError:  # no running loop (plain sync caller): skip
+        pass
 
 
 @asynccontextmanager

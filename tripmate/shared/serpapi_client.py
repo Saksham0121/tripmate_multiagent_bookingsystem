@@ -12,7 +12,7 @@ import time
 
 import httpx
 
-from tripmate.shared import metrics, redis_client, resilience
+from tripmate.shared import metrics, redis_client, resilience, scenarios
 from tripmate.shared.config import get_settings
 
 log = logging.getLogger(__name__)
@@ -63,8 +63,26 @@ async def _call_provider(params: dict, what: str) -> dict:
         raise SearchError(f"{what} search failed: {type(e).__name__}") from e
 
 
+async def _simulated(params: dict, what: str, user: str) -> dict:
+    """Demo switch `provider_timeout`: this user's next searches time out and trip a breaker that is theirs alone."""
+    timeout = await scenarios.take(user, "provider_timeout")
+    try:
+        async with resilience.breaker(f"serpapi-sim-{user}").guard():
+            if timeout:
+                await asyncio.sleep(0.2)
+                raise httpx.ReadTimeout("simulated provider timeout")
+            return await _call_provider(params, what)
+    except resilience.BreakerOpen as e:
+        raise SearchError(f"{what} search is down right now (circuit open)") from e
+    except httpx.HTTPError as e:
+        raise SearchError(f"{what} search failed: {type(e).__name__}") from e
+
+
 async def search(params: dict, what: str) -> dict:
     """Cached SerpApi call; `params` without api_key. Raises SearchError on transport or provider errors."""
+    user = scenarios.acting_user.get()
+    if await scenarios.sim_breaker(user):
+        return _checked(await _simulated(params, what, user), what)
     key = "serpapi:" + hashlib.sha1(json.dumps(params, sort_keys=True).encode()).hexdigest()
     raw = await _cache_get(key)
     if raw is not None:

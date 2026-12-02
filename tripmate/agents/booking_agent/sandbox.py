@@ -14,13 +14,14 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
 from tripmate.agents.price_agent.pricing import offer_price
-from tripmate.shared import metrics
+from tripmate.shared import metrics, scenarios
 from tripmate.shared.config import get_settings
 from tripmate.shared.schemas import BookingView, FlightOffer, HotelOffer, Money
 from tripmate.shared.tracing import inject_trace_headers
 
 ALPHABET = string.ascii_uppercase + string.digits
 FAIL_NEXT: set[str] = set()  # kinds whose next confirm fails (tests now; demo scenario switches in P4.4)
+PRICE_JUMP = Money.from_rupees(680)
 COLUMNS = "booking_ref, kind, status, item, price_minor, currency, refund_minor, created_at, payment_keys"
 
 
@@ -66,8 +67,11 @@ async def _outbox(conn: AsyncConnection, event_type: str, key: str, user_id: str
 
 
 async def reprice(offer: FlightOffer | HotelOffer) -> Money:
-    # Sandbox prices don't move unless a demo scenario switch says so (Phase 4, P4.4).
-    return offer_price(offer)
+    # Sandbox prices don't move unless the demo switch `price_jump` is armed for this user (P4.4).
+    price = offer_price(offer)
+    if await scenarios.take(scenarios.acting_user.get(), "price_jump"):
+        return price + PRICE_JUMP
+    return price
 
 
 async def confirm(pool: AsyncConnectionPool, offer: FlightOffer | HotelOffer, user_id: str, idempotency_key: str,
@@ -90,7 +94,7 @@ async def confirm(pool: AsyncConnectionPool, offer: FlightOffer | HotelOffer, us
         )).fetchone()
         transitioned = row["status"] == "PENDING"
         if transitioned:
-            if kind in FAIL_NEXT:
+            if kind in FAIL_NEXT or (kind == "hotel" and await scenarios.take(user_id, "hotel_fail")):
                 FAIL_NEXT.discard(kind)
                 await conn.execute("UPDATE bookings SET status='FAILED', updated_at=now() WHERE idempotency_key=%s",
                                    (idempotency_key,))

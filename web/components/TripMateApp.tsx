@@ -126,7 +126,7 @@ function Main() {
   );
 }
 
-export function TripMateApp({ userName }: { userName: string }) {
+export function TripMateApp({ userName, admin = false }: { userName: string; admin?: boolean }) {
   const router = useRouter();
   // CopilotKit makes random ids on render: mount client-side only so nothing random is prerendered.
   const mounted = useSyncExternalStore(noop, () => true, () => false);
@@ -145,6 +145,11 @@ export function TripMateApp({ userName }: { userName: string }) {
             </div>
             <div className="flex items-center gap-3 text-sm text-zinc-700 dark:text-zinc-300">
               <NotificationBell />
+              {admin && (
+                <a href="/admin" className="text-blue-700 hover:underline dark:text-blue-400">
+                  Demo panel
+                </a>
+              )}
               <span>{userName}</span>
               <button
                 type="button"

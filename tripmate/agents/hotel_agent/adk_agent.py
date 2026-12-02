@@ -20,13 +20,14 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from tripmate.agents.booking_agent import sandbox
 from tripmate.agents.hotel_agent import serpapi_hotels
 from tripmate.orchestrator.ranking import filter_hotels, has_breakfast, near_equal, rank_hotels
+from tripmate.shared import scenarios
 from tripmate.shared.a2a_server import Skill, build_card, token_check
 from tripmate.shared.schemas import HotelItem, HotelOffer
 
 NAME, SCOPE = "hotel-agent", "hotels.search"
 RADIUS_KM = 5
 OPTIONS = ["breakfast", "rating"]
-ASK_NEXT: set[str] = set()  # demo switch: the next search asks about its top two even without a tie (P4.4 panel)
+ASK_NEXT: set[str] = set()  # test hook: the next search asks about its top two even without a tie (demo: hotel_tie)
 
 
 def _payload(ctx) -> dict:
@@ -66,7 +67,7 @@ class HotelAgent(BaseAgent):
         item = HotelItem.model_validate(inp["item"])
         offers = await serpapi_hotels.search_hotels(item)
         prefer = inp.get("tie_break")
-        force = "search_hotels" in ASK_NEXT
+        force = "search_hotels" in ASK_NEXT or await scenarios.take(scenarios.acting_user.get(), "hotel_tie")
         ASK_NEXT.discard("search_hotels")
         question = None if prefer is not None else tie_question(offers, item, force)
         if question:  # long-running tool call -> A2A input-required; the answer comes back on the same task
