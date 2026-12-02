@@ -264,7 +264,7 @@ The rule: **a component is an agent if it makes its own decisions in a loop, own
 ### 5. Hotel Agent (built by another team, another framework)
 - **Work**: searches hotels near a point (airport coordinates, landmark) or in an area; filters by stars, amenities, price; can ask back (`input-required`) when choices tie; returns normalized hotel offers as A2A artifacts.
 - **Why an agent**: separate team, separate framework (e.g. Google ADK), only reachable over A2A, its internals are its own.
-- **LLM**: its team's choice.
+- **LLM**: its team's choice. *(As built, Phase 3: a deterministic Google ADK custom agent with no LLM, exposed with ADK's A2A adapter; it asks back through an ADK long-running tool, which A2A shows as `input-required`.)*
 
 ### 6. Price / Budget Agent
 - **Work**: converts currencies (Frankfurter), computes totals per item and per trip (integer paise, never floats), compares with budgets, computes the over-budget gap and **proposes which soft constraint to relax** ("₹420 over: drop airline preference, or widen the time window?"); compares fares across dates for fare questions; computes fare differences for changes and refund amounts for cancellations.

@@ -105,7 +105,7 @@ CREATE INDEX ON user_memory (user_id, kind);
 - Free through Google AI Studio, GA, 100+ languages (Indian users mix Hindi and English).
 - Trained with Matryoshka representation learning: you can ask for 768 dims instead of 3072, giving 4× smaller vectors with small quality loss. Fine for this data size.
 - Same API key and SDK as the LLM: one less vendor.
-- Use `task_type="RETRIEVAL_DOCUMENT"` when storing and `"RETRIEVAL_QUERY"` when searching.
+- Use `task_type="RETRIEVAL_DOCUMENT"` when storing and `"RETRIEVAL_QUERY"` when searching. *(As built, Phase 3: called through Gemini's OpenAI-compatible `/embeddings` endpoint, which has no `task_type`; tested at 768 dims. Switch to the native endpoint if retrieval quality needs it.)*
 - Risk: free-tier 429s were reported in 2026. Mitigation: embed once on write (trips and policies change rarely), cache query embeddings, and the self-hosted fallback below.
 - **Self-hosted alternative** (no API limits, data stays in-house): **BGE-M3** (dense + sparse in one model, multilingual) or **Qwen3-Embedding** (Apache 2.0, top of MTEB in 2026). Choose this when traffic is high or data can't leave your infrastructure.
 
@@ -381,6 +381,7 @@ Rule of thumb: **MCP for tools (vertical: agent → its capabilities), A2A for d
   - **User context propagation**: when acting for a user, pass a token exchange / on-behalf-of token so the Booking Agent knows *which user* approved, and logs it.
   - **Signed Agent Cards** (v1.0): verify the card's signature before trusting its URL, so a spoofed card can't redirect traffic.
 - For the external Hotel team: their gateway trusts our identity provider (or we exchange tokens with theirs). No shared static API keys.
+- *As built (demo, Phase 3):* the orchestrator signs short-lived (≤ 5 min) HS256 JWTs per call with `aud` = the target agent, `scope` = the skill's scope and `sub` = the user; every agent verifies them before any work. No mTLS locally. Production path: OAuth2 client-credentials server with per-agent RS256 keys + mTLS, same claims.
 
 ### Why A2A and not the alternatives
 | Alternative | Why not |

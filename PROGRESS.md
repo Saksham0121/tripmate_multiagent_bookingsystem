@@ -3,9 +3,9 @@
 > Updated at the **end of every coding session** (RULES.md #4).
 > Newest session log entry goes on top. Task IDs refer to [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md).
 
-**Current phase:** Phase 2 ✅ done (12/12 tasks, 6/6 exit criteria) — next: write `docs/plans/phase-3.md`, then Phase 3
+**Current phase:** Phase 3 🔨 in progress (1/11 tasks, 0/6 exit criteria) — next: P3.2 Preference / Memory Agent
 **Mode:** demo (no real bookings, no real money)
-**Last updated:** 2026-12-02 (session 8)
+**Last updated:** 2026-12-02 (session 9)
 
 ---
 
@@ -16,7 +16,7 @@
 | 0. Design | ✅ Done | — | — | ARCHITECTURE.md, COMPONENTS.md |
 | 1. Foundation + flight booking slice | ✅ Done | 13 / 13 | 7 / 7 | [docs/plans/phase-1.md](docs/plans/phase-1.md) |
 | 2. Full booking engine | ✅ Done | 12 / 12 | 6 / 6 | [docs/plans/phase-2.md](docs/plans/phase-2.md) |
-| 3. Memory, policy and A2A | ⏳ Not started | 0 / 11 | 0 / 6 | — |
+| 3. Memory, policy and A2A | 🔨 In progress | 1 / 11 | 0 / 6 | [docs/plans/phase-3.md](docs/plans/phase-3.md) |
 | 4. Hardening and interview demo | ⏳ Not started | 0 / 10 | 0 / 5 | — |
 
 Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
@@ -55,7 +55,7 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 - [x] P2.11 Conversation tests per request type
 
 ### Phase 3: Memory, policy and A2A
-- [ ] P3.1 pgvector setup
+- [x] P3.1 pgvector setup
 - [ ] P3.2 Preference / Memory Agent
 - [ ] P3.3 Policy Agent
 - [ ] P3.4 Precedence in ranking
@@ -128,6 +128,11 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 | 2026-12-02 | Notifier reads the user's email from Better Auth's `"user"` table | Same database; the outbox stays free of PII |
 | 2026-12-02 | My Trips is a tab beside Chat, not a `/trips` page | Its Cancel/Change buttons start a chat request in the same conversation, so the agent still quotes and asks for approval |
 | 2026-12-02 | Conversation tests in one module (`tests/conversations/test_request_types.py`), one test per request type | Same coverage as one file per type, far less boilerplate |
+| 2026-12-02 | `a2a-sdk[http-server]==1.4.0` (A2A spec 1.0, JSON-RPC) for every agent; tests use `httpx.ASGITransport` | Probed in scratch: card, `input-required` → reply on same task → `completed` all work in-process, so tests stay offline |
+| 2026-12-02 | Hotel Agent on **Google ADK 2.15.1** as a deterministic custom agent (no LLM) exposed with `to_a2a`; asks back via an ADK long-running tool (= A2A `input-required`) | Another framework as required; Gemini's native API is closed for our key and LiteLLM is a heavy dependency; ADK coexists with a2a-sdk 1.4 |
+| 2026-12-02 | Agent auth: orchestrator-signed HS256 JWTs (≤ 5 min, `aud` per agent, `scope` per skill, `sub` = user) via PyJWT; production path = OAuth2 client-credentials + RS256 + mTLS | Same claims as the production design without running an auth server locally; JWT verification shouldn't be hand-rolled |
+| 2026-12-02 | Embeddings through Gemini's OpenAI-compatible `/embeddings` (no `task_type`), 768 dims, cached in Postgres by `sha256(model|text)`; vectors passed as text literals (no pgvector package) | Tested with the current key; one client for LLM + embeddings; RULES #24 |
+| 2026-12-02 | Phase 3 order: memory + policy in-process first (P3.1–P3.4, P3.10), then all agents behind A2A in one sweep (P3.5–P3.7) with the Phase 2 suite as the safety net | Fast tests while features are built; the A2A move is then mechanical |
 | 2026-12-02 | CopilotKit runtime telemetry disabled (`COPILOTKIT_TELEMETRY_DISABLED=true` in `web/.env.local`) | Privacy; nothing leaves the machine unasked |
 
 ## Blockers / open questions
@@ -195,6 +200,12 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 **Fixed:** saga message showed the internal id `stay1`; now the readable label.
 **Exit criteria met (3/6):** price rise → back to approval, no order; hotel failure → user asked, cancel all → flight cancelled + one refund per item; duplicate webhook processed once.
 **Next:** P2.1 (Better Auth + thread ownership), then P2.8 (manage bookings).
+
+### 2026-12-02: Session 9 (Phase 3 planning + P3.1)
+**Done:** Pushed Phase 1 + 2 to `main` (fast-forward, 32 commits, secret scan clean). Branch `phase-3`. Wrote [docs/plans/phase-3.md](docs/plans/phase-3.md) (P3.1–P3.11, verified library APIs, review focus, exit criteria) after probing the libraries in a scratch venv: `a2a-sdk` 1.4.0 server + client round trip over ASGI including `input-required` → `completed`; `google-adk` 2.15.1 `to_a2a` + long-running tools → `input-required`, installs alongside a2a-sdk 1.4.0. Recorded design deviations in COMPONENTS/ARCHITECTURE (embeddings endpoint, HS256 agent tokens, ADK hotel agent without LLM). P3.1: `CREATE EXTENSION vector`, tables `user_memory` (HNSW cosine), `policy_chunks`, `policy_rules`, `embedding_cache`; `shared/embeddings.py` (`embed` with Postgres cache + one batched call for misses, `vector_literal` with a 768-dim check, `EmbeddingError`).
+**Tests:** `uv run pytest -q` → 174 passed (5 new in `tests/test_embeddings.py`: extension, dim check, cache + order, failure, cosine nearest-first); `uv run pytest -q -m live tests/test_embeddings.py` → 1 passed (real Gemini: 768 dims). ruff clean.
+**Note:** the running dev API applies the new schema at its next restart.
+**Next:** P3.2 Preference / Memory Agent (tests first: per-user recall, "like my Goa trip" two-step retrieval, preferences save/delete, trip summary once per booking).
 
 ### 2026-12-02: Session 8 (Phase 2, notifications + UI v2 + conversation tests)
 **Done:** P2.9 (`orchestrator/events.py` relay + Redis Stream consumer group with re-claim, `agents/notification_agent/notifier.py` in-app notification + `[DEMO]` Resend email, `notifications` table, `GET /trips`, `GET /notifications`, `POST /notifications/read`, worker task in the API lifespan). P2.10 (notification bell with unread badge, polling 10 s, closes on outside click/Escape; My Trips tab with status badges and Cancel / Change date buttons that post into the chat; `CancelCard`, `ChooseBookingCard`; change quote on the approval card; session-checked proxies). P2.11 (conversation test per request type + live router test per type). New branch `phase-2`.

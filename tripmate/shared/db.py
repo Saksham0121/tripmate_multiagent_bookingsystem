@@ -7,6 +7,7 @@ from tripmate.shared.config import get_settings
 
 # shortcut: CREATE IF NOT EXISTS instead of migrations; switch to Alembic when the schema starts changing
 SCHEMA = """
+CREATE EXTENSION IF NOT EXISTS vector;
 CREATE TABLE IF NOT EXISTS bookings (
     id              bigserial PRIMARY KEY,
     idempotency_key text NOT NULL UNIQUE,
@@ -81,6 +82,45 @@ CREATE TABLE IF NOT EXISTS webhook_events (
     event_id    text PRIMARY KEY,
     type        text NOT NULL,
     received_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Phase 3 memory (Preference Agent) and policy (Policy Agent). Never live prices (COMPONENTS §2).
+CREATE TABLE IF NOT EXISTS user_memory (
+    id                    bigserial PRIMARY KEY,
+    user_id               text NOT NULL,
+    kind                  text NOT NULL CHECK (kind IN ('preference', 'hotel_stay', 'trip')),
+    content               text NOT NULL,
+    city                  text,
+    trip_date             date,
+    star_rating           int,
+    price_per_night_minor bigint,
+    amenities             text[],
+    rating                real,
+    source_ref            text,
+    embedding             vector(768) NOT NULL,
+    created_at            timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (user_id, kind, source_ref)
+);
+CREATE INDEX IF NOT EXISTS user_memory_user_idx ON user_memory (user_id, kind);
+CREATE INDEX IF NOT EXISTS user_memory_embedding_idx ON user_memory USING hnsw (embedding vector_cosine_ops);
+CREATE TABLE IF NOT EXISTS policy_chunks (
+    id           bigserial PRIMARY KEY,
+    policy_id    text NOT NULL,
+    version      text NOT NULL,
+    section_id   text NOT NULL,
+    section_path text NOT NULL,
+    content      text NOT NULL,
+    embedding    vector(768) NOT NULL
+);
+CREATE INDEX IF NOT EXISTS policy_chunks_embedding_idx ON policy_chunks USING hnsw (embedding vector_cosine_ops);
+CREATE TABLE IF NOT EXISTS policy_rules (
+    version    text PRIMARY KEY,
+    rules      jsonb NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS embedding_cache (
+    key       text PRIMARY KEY,
+    embedding vector(768) NOT NULL
 );
 
 -- Simulated payment gateway's own tables (stand-in for Razorpay's servers; demo mode only).
