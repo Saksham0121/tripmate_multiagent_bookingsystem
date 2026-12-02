@@ -175,7 +175,7 @@ web/
 - `/trips` (My Trips): table of bookings (ref, kind, route/hotel, date, price, status); Cancel/Change buttons send "Cancel booking DEMO-…" / "Change booking DEMO-…" to the agent (verify the v2 hook for sending a message first).
 - `NotificationBell` in header: polls `/api/notifications` every 10 s, unread badge, dropdown, mark read.
   `# shortcut: polling; switch to SSE if notifications need to be instant`
-- [x] Verify in browser: full package flow with test payment; My Trips shows the bookings; bell shows confirmation. **Not yet:** email received (Resend sandbox sends only to the Resend account's own email).
+- [x] Verify in browser: full package flow with test payment; My Trips shows the bookings; bell shows confirmation; email received (Resend sandbox sends only to the Resend account's own email).
 
 ### P2.11 Conversation tests
 - `tests/conversations/test_<type>.py` for: `search_flights`, `book_flight`, `book_round_trip`, `book_multi_city`, `search_hotels`, `book_hotel`, `book_package`, `fare_question`, `modify_booking`, `cancel_booking`, `booking_status`, `list_trips`, `out_of_scope`, plus `policy_question`/`update_preferences` → "coming later". Router mocked with fixed `TripRequest`s; one live router test per type (`-m live`) checks classification of a sample sentence.
@@ -183,7 +183,7 @@ web/
 - [x] `make test` green offline; `uv run pytest -m live tests/conversations` green.
 
 ## Exit criteria (from DEVELOPMENT_PLAN.md, made concrete)
-- [ ] Browser: the question's exact sentence → package approval (flight + hotel, total) → Razorpay test payment → flight `DEMO-` + hotel `DEMO-` → bell notification + `[DEMO]` email. *(all verified except an email arriving in an inbox: Resend's test sender only delivers to the Resend account owner's address)*
+- [x] Browser: the question's exact sentence → package approval (flight + hotel, total) → Razorpay test payment → flight `DEMO-` + hotel `DEMO-` → bell notification + `[DEMO]` email. *(payment via the simulated gateway; email confirmed in the Resend owner's inbox for `DEMO-W060L7`)*
 - [x] Browser: round trip, hotel-only, search-only, fare question, change, cancel, status and My Trips each work.
 - [x] Price rise at reprice → back to approval, no order created.
 - [x] Hotel failure after flight booked → user asked; `cancel_all` → flight cancelled + exactly one refund.

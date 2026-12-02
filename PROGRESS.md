@@ -3,7 +3,7 @@
 > Updated at the **end of every coding session** (RULES.md #4).
 > Newest session log entry goes on top. Task IDs refer to [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md).
 
-**Current phase:** Phase 2 🔨 in progress (12/12 tasks, 5/6 exit criteria) — last step: owner confirms the `[DEMO]` email for `DEMO-W060L7` arrived (Resend accepted it)
+**Current phase:** Phase 2 ✅ done (12/12 tasks, 6/6 exit criteria) — next: write `docs/plans/phase-3.md`, then Phase 3
 **Mode:** demo (no real bookings, no real money)
 **Last updated:** 2026-12-02 (session 8)
 
@@ -15,7 +15,7 @@
 |---|---|---|---|---|
 | 0. Design | ✅ Done | — | — | ARCHITECTURE.md, COMPONENTS.md |
 | 1. Foundation + flight booking slice | ✅ Done | 13 / 13 | 7 / 7 | [docs/plans/phase-1.md](docs/plans/phase-1.md) |
-| 2. Full booking engine | 🔨 In progress | 12 / 12 | 5 / 6 | [docs/plans/phase-2.md](docs/plans/phase-2.md) |
+| 2. Full booking engine | ✅ Done | 12 / 12 | 6 / 6 | [docs/plans/phase-2.md](docs/plans/phase-2.md) |
 | 3. Memory, policy and A2A | ⏳ Not started | 0 / 11 | 0 / 6 | — |
 | 4. Hardening and interview demo | ⏳ Not started | 0 / 10 | 0 / 5 | — |
 
@@ -204,8 +204,8 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 **Found and fixed:** router prompt braces broke `str.format` (20 tests failed until escaped); bell dropdown didn't close on outside click; live router tests failed intermittently because the cached LLM client outlived per-test event loops (live tests now share one loop; production uses one loop).
 **Known, not fixed:** Next.js dev warning "uncached data during prerendering" on `/` (the session check from P2.1); old booking snapshots (before P2.8) have no route, so "Change date" on them answers "cancel and book instead"; `emailed_at` is also set when Resend permanently refuses an email.
 **Blockers:** to finish criterion 1, sign up a local account with the Resend owner's email address and book once, then check the inbox.
-**Update (same session):** created a local account with the Resend owner's address (password in git-ignored `web/.env.local` as `TEST_USER_C_*`), booked hotel `DEMO-W060L7` (₹683, demo checkout) → one notification, and Resend **accepted** the `[DEMO] Booking confirmed: DEMO-W060L7` email (HTTP 200, id `01a23661-e3cd-75fd-aae1-d30cf33f4dcb`; the notifier now logs accepted ids). Waiting for the owner to confirm it arrived.
-**Next:** owner confirms the email → mark Phase 2 done (6/6) → write `docs/plans/phase-3.md`.
+**Update (same session):** created a local account with the Resend owner's address (password in git-ignored `web/.env.local` as `TEST_USER_C_*`), booked hotel `DEMO-W060L7` (₹683, demo checkout) → one notification, and Resend **accepted** the `[DEMO] Booking confirmed: DEMO-W060L7` email (HTTP 200, id `01a23661-e3cd-75fd-aae1-d30cf33f4dcb`; the notifier now logs accepted ids). The owner confirmed the email arrived. Exit criterion 1 ✅ → **Phase 2 complete (6/6).**
+**Next:** write `docs/plans/phase-3.md` (memory, policy, A2A) from the current code.
 
 ### 2026-12-02: Session 7 (Phase 2, manage bookings)
 **Done:** P2.8 in `orchestrator/nodes/manage.py`: status/list from the ledger (no LLM); cancel = find the booking (asks `choose_booking` if several match) → `approve_cancel` card with the refund quote → sandbox cancel + refund; flight date change = search the new date (same route, stops, time of day) → approval card with fare difference + ₹2,500 fee per option → payment only if something is due → old `CHANGED`, new `CONFIRMED`, refund if the new flight is cheaper; hotel change → "cancel and rebook". Flight offers now store origin/destination; bookings store which payments paid for them; `Money.display` handles negatives; router prompt explains how to describe the booking.
