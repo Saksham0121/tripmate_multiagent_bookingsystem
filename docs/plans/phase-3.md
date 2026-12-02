@@ -74,7 +74,7 @@ tests/test_memory.py, test_policy.py, test_a2a.py, test_agent_auth.py, test_hote
   `user_memory(id bigserial, user_id text NOT NULL, kind text CHECK (kind IN ('preference','hotel_stay','trip')), content text NOT NULL, city text, trip_date date, star_rating int, price_per_night_minor bigint, amenities text[], rating real, source_ref text, embedding vector(768) NOT NULL, created_at timestamptz)`; `UNIQUE (user_id, kind, source_ref)` (a booking is summarised once); HNSW `vector_cosine_ops` index; btree `(user_id, kind)`.
   `policy_chunks(id, policy_id, version, section_path text, section_id text, content text, embedding vector(768))`, HNSW index; `policy_rules(version text PRIMARY KEY, rules jsonb, created_at)`; `embedding_cache(key text PRIMARY KEY, embedding vector(768))`.
 - `embeddings.embed(texts: list[str]) -> list[list[float]]`: cache lookup → one batched call for misses → store; timeout 20 s; `EmbeddingError` on failure. `vector_literal(v) -> str`.
-- [ ] Tests (`db`): extension present; insert + cosine `ORDER BY embedding <=> q` returns nearest first; cache: second `embed` of the same text makes no API call (fake client counts calls); 768-dim check rejects other sizes.
+- [x] Tests (`db`): extension present; insert + cosine `ORDER BY embedding <=> q` returns nearest first; cache: second `embed` of the same text makes no API call (fake client counts calls); 768-dim check rejects other sizes.
 
 ### P3.2 Preference / Memory Agent
 **Interfaces (`memory.py`):**
@@ -86,7 +86,7 @@ tests/test_memory.py, test_policy.py, test_a2a.py, test_agent_auth.py, test_hote
 - Router: `HotelItem.like_trip` is already in the schema → filled when the user says "like my X trip".
 - `retrieve_context` node (before search): preferences for this request (k=5) appended to the router-free ranking hints: preferred airlines / time window / seat are soft preferences, never overriding explicit constraints.
 - API + UI: `GET /memories`, `DELETE /memories/{id}` (own rows only); "Preferences" tab lists them with Delete.
-- [ ] Tests: A and B store the same text → `recall` for A returns only A's rows (review focus 1); "like my Goa trip" with a stored Goa 4★ pool stay → Delhi hotels ranked with ≥4★ first and a reason mentioning the Goa stay; no Goa stay → reply asks which trip (no guess); `update_preferences` "no red-eye flights" → stored once, shown in `GET /memories`; delete removes it and B can't delete A's; injected preference text doesn't change routing (review focus 5); trip summary written once per booking even if `book` re-runs.
+- [x] Tests: A and B store the same text → `recall` for A returns only A's rows (review focus 1); "like my Goa trip" with a stored Goa 4★ pool stay → Delhi hotels ranked with ≥4★ first and a reason mentioning the Goa stay; no Goa stay → reply asks which trip (no guess); `update_preferences` "no red-eye flights" → stored once, shown in `GET /memories`; delete removes it and B can't delete A's; injected preference text doesn't change routing (review focus 5); trip summary written once per booking even if `book` re-runs.
 
 ### P3.3 Policy Agent
 **Interfaces (`policy.py`):**
@@ -95,60 +95,70 @@ tests/test_memory.py, test_policy.py, test_a2a.py, test_agent_auth.py, test_hote
 - `PolicyRules(allowed_airlines: list[str] | None, max_cabin_domestic, hotel_cap_per_night: Money | None, min_advance_days: int | None, citations: dict[rule, section_id])` extracted by `structured_call` once per version and cached in `policy_rules`; code validates every extracted value (IATA codes from a known list, money ≥ 0) and drops anything invalid.
 - `answer_policy_question(question) -> (text, citations)`: retrieve top-k=4 chunks → LLM answers **only from those chunks** with section ids; if no chunk is relevant (distance threshold) → "the policy doesn't cover that".
 - Graph: `policy_question` → `info.policy_answer` node (replaces the "coming later" reply).
-- [ ] Tests (fake LLM returning fixed rules / answer): chunker keeps headings and sizes; rules cached per version (LLM called once for two loads, again after the document changes); invalid extracted airline code dropped; policy question returns the cited section; unrelated question → "doesn't cover"; live (`-m live`): real LLM extracts 6E/AI and the hotel cap from the demo policy.
+- [x] Tests (fake LLM returning fixed rules / answer): chunker keeps headings and sizes; rules cached per version (LLM called once for two loads, again after the document changes); invalid extracted airline code dropped; policy question returns the cited section; unrelated question → "doesn't cover"; live (`-m live`): real LLM extracts 6E/AI and the hotel cap from the demo policy.
 
 ### P3.4 Precedence in ranking
 - `ranking.apply_policy(offers, rules) -> (kept, removed_with_reason)`: airline not allowed, cabin above max, hotel above cap, departure sooner than `min_advance_days` → removed **before** `rank_*` and before any relaxation (policy is never relaxed). Card/reply lists what policy removed with its citation ("Akasa removed: Travel Policy §2.1").
 - Order in `rank_items`: policy filter → user's hard constraints → preference-aware ordering (soft) → price/sort.
-- [ ] Tests: cheapest option is Akasa and the user asked for Akasa → removed, card cites §2.1 (review focus 2, exit criterion 2); hotel over the policy cap removed even when within the user's budget; preferences reorder but never re-admit a policy-removed or constraint-removed offer; airline-preference relaxation never re-admits a policy-removed airline.
+- [x] Tests: cheapest option is Akasa and the user asked for Akasa → removed, card cites §2.1 (review focus 2, exit criterion 2); hotel over the policy cap removed even when within the user's budget; preferences reorder but never re-admit a policy-removed or constraint-removed offer; airline-preference relaxation never re-admits a policy-removed airline.
 
 ### P3.5 A2A servers
 **Interfaces:**
 - `a2a_server.make_agent_app(card, skills: dict[str, Skill])` where `Skill = (scope, InModel, OutModel, async fn(model, ctx) -> OutModel | NeedsInput)`; one `AgentExecutor` that reads the data part, picks the skill from `payload["skill"]`, validates with `InModel`, runs it, returns the artifact `tripmate.<skill>.v1`; `NeedsInput(question)` → `requires_input`. Errors → `failed` with a safe message (no stack traces, no PII).
 - One FastAPI app per agent (`agents/<x>/server.py`), each with its card (name, description, version, skills with examples, `securitySchemes`: bearer JWT). Ports (dev): preference 8801, policy 8802, flight 8803, hotel 8804, price 8805, booking 8806, notification 8807.
 - `scripts/agents.py` starts all agent servers (dev); `make agents`.
-- [ ] Tests (ASGI): each card served at `/.well-known/agent-card.json` with its skills; flight `search_flights` over A2A returns the same offers as the module call (fixture); unknown skill → `failed`; bad payload → `failed` with a validation message.
+- [x] Tests (ASGI): each card served at `/.well-known/agent-card.json` with its skills; flight `search_flights` over A2A returns the same offers as the module call (fixture); unknown skill → `failed`; bad payload → `failed` with a validation message.
 
 ### P3.6 Discovery + client
 - `AgentDirectory(card_urls: list[str], http)`: fetches cards at startup, caches them (refresh every 5 min), indexes **skill id → agent**; `call(skill, payload, *, user_id=None, task=None) -> dict | NeedsInput` sends the data message with a token for that agent's audience and the skill's scope; idempotent skills retry once on transport errors (review focus 4); `task_id`/`context_id` kept for `input-required` follow-ups and stored in `TripState.a2a_tasks`.
 - Orchestrator nodes switch from imports to `directory.call(...)`: search (flight/hotel), rank (price `check_budgets`), approval/reprice (flight/hotel reprice), payment/book/compensate/manage (booking), context (preference, policy), info (policy, preference). Pure money helpers stay a shared library.
 - Config: `AGENT_CARD_URLS` (comma-separated); `RUN_AGENTS_IN_PROCESS=true` for tests/dev mounts every agent app in-process through ASGI (still real A2A).
-- [ ] Tests: directory built from cards routes `search_hotels` to the hotel agent's card (renaming the agent in its card changes nothing for the orchestrator); a skill nobody offers → clear error, not a crash; the whole Phase 2 test suite passes with every node going through A2A; transport error on `book_item` → no blind retry, ledger lookup by key (RULES #9).
+- [x] Tests: directory built from cards routes `search_hotels` to the hotel agent's card (renaming the agent in its card changes nothing for the orchestrator); a skill nobody offers → clear error, not a crash; the whole Phase 2 test suite passes with every node going through A2A; transport error on `book_item` → no blind retry, ledger lookup by key (RULES #9).
 
 ### P3.7 Agent auth
 - `agent_auth.issue_token(aud, scopes, sub=None, ttl=300)` / `verify(token, aud, scope)`; scopes: `flights.search`, `hotels.search`, `prices.quote`, `bookings.read`, `bookings.create`, `bookings.cancel`, `payments.create`, `memory.read`, `memory.write`, `policy.read`. Cards declare them in `securitySchemes`.
 - Every agent app checks the bearer token **before** the A2A handler runs; card endpoint stays public.
 - `AGENT_JWT_SECRET` (32+ chars) in `.env`; startup refuses a short secret (like `INTERNAL_API_TOKEN`).
-- [ ] Tests (review focus 3): no token → 401; expired → 401; wrong audience → 401; missing scope → 403; flight-agent-audience token used on booking agent → 401; valid → works; `sub` carried to the Booking Agent and recorded with the booking.
+- [x] Tests (review focus 3): no token → 401; expired → 401; wrong audience → 401; missing scope → 403; flight-agent-audience token used on booking agent → 401; valid → works; `sub` carried to the Booking Agent and recorded with the booking.
 
 ### P3.8 Hotel Agent on Google ADK
 - `adk_agent.py`: a custom `google.adk.agents.BaseAgent` (deterministic: no LLM; Gemini's native API is closed for our key and LiteLLM is a heavy dependency) whose run calls the existing SerpApi hotel adapter + ranking; exposed with `to_a2a(agent, …, agent_card=CARD)`.
 - `input-required` via an ADK **long-running tool** `ask_tie_break(question)`: when the top two hotels are within 2 % on price and 0.1 on rating, it asks "prefer breakfast included or free cancellation?". The orchestrator answers from stored preferences when it can, otherwise turns it into a LangGraph `interrupt()` and replies on the same A2A `task_id` (COMPONENTS §6).
 - Same card skill id `search_hotels`, so the orchestrator code doesn't change (exit criterion 4).
-- [ ] Tests (ASGI): ADK agent card served; `search_hotels` returns offers identical to the module for a fixture; tie fixture → `INPUT_REQUIRED` with the question → reply on the same task → `COMPLETED`; orchestrator test: preference "breakfast" answers the tie without asking the user.
+- [x] Tests (ASGI): ADK agent card served; `search_hotels` returns offers identical to the module for a fixture; tie fixture → `INPUT_REQUIRED` with the question → reply on the same task → `COMPLETED`; orchestrator test: preference "breakfast" answers the tie without asking the user.
 - Verify first: ADK custom-agent + long-running tool through `to_a2a` produces `TASK_STATE_INPUT_REQUIRED` (probe in scratch before writing the test).
 
 ### P3.9 Trace propagation
 - The A2A client injects W3C `traceparent` (OpenTelemetry propagator) in HTTP headers **and** message metadata; each agent server extracts it and opens its span as a child (Langfuse OTel), named `agent.<name>.<skill>`; ADK agent too (ADK emits OTel spans).
-- [ ] Tests: in-memory span exporter: one request → spans from all 8 agents share one trace id with correct parents. Verify in Langfuse Cloud for one browser request (exit criterion 6).
+- [x] Tests: in-memory span exporter: one request → spans from all 8 agents share one trace id with correct parents. Verify in Langfuse Cloud for one browser request (exit criterion 6).
 
 ### P3.10 Multi-intent + follow-ups
 - Router: `RouterOutput.sub_requests` (≤ 3, in the user's order); `TripState.pending_requests`; after a request finishes (`done`), the next pending one is routed (conditional edge at END → `router`). "Cancel my Goa hotel and book one in Delhi instead" → cancel flow (with its approval) then the hotel booking flow.
 - Follow-ups: the router receives the previous request (JSON) and the ids/labels of the options last shown as a delimited section; it may return `refers_to_previous=true` with changed fields ("make it Air India instead") or `pick_option=2` ("the second one") — code maps the index to an `offer_id` from state (RULES #12).
 - `update_preferences` → memory write (P3.2) with a confirmation reply.
-- [ ] Tests: two intents run in order and each pauses for its own approval; a 4th intent is dropped with a note; "the second one" selects the second shown offer; "make it Air India instead" re-searches with the airline changed and keeps the date; an out-of-range pick → clarifying question.
+- [x] Tests: two intents run in order and each pauses for its own approval; a 4th intent is dropped with a note; "the second one" selects the second shown offer; "make it Air India instead" re-searches with the airline changed and keeps the date; an out-of-range pick → clarifying question.
 
 ### P3.11 Compose update
 - `Dockerfile` (Python, uv) used by every agent service with a different command; `docker-compose.yml` adds `api`, 7 agent services, `web`; health checks (`/health` per agent; card fetch); `AGENT_CARD_URLS` points at service names.
-- [ ] Verify: `docker compose up --wait` → all healthy; the interview sentence works in the browser against the compose stack.
+- [x] Verify: `docker compose up --wait` → all healthy; the interview sentence works in the browser against the compose stack.
+
+## As built (2026-12-02), differences from the plan above
+- **Payloads are JSON text inside the data part** (`input_json` / `output_json`): protobuf `Struct` numbers are doubles, so `600000` paise arrived as `600000.0` and Money's strict int rightly refused it.
+- **Skill named in a header too** (`x-tripmate-skill`): the HTTP middleware checks the token's audience and the skill's scope before the A2A handler runs (401/403); the executor checks again and requires the header to match the payload.
+- **Booking/memory/notification agents take the user only from the token's `sub`**, never from the payload.
+- **Errors keep their type across A2A** (`ProviderError`, `PaymentError`, `SearchError`, …), so saga and payment code is unchanged; ADK's generic failure is avoided by returning a typed error payload.
+- **Hotel Agent (ADK) asks only when its top two hotels cost almost the same (≤ 1 %) but differ in free breakfast**; asking on any tie among the 5 shown made every Delhi search ask. `/demo/ask-next` forces the question for demos. Answered from the `hotel_extras` preference when possible.
+- **One trace per request across interrupts**: the router stores the trace context in state; approve/pay runs continue it. Langfuse exports only its own spans, so agent spans go through its API when tracing is on.
+- **Graph built without a database** (unit tests) skips policy and memory in `context`, as in Phase 2; every agent call still goes over A2A in-process.
+- Policy rules: the LLM's section ids are normalised ("§2.2" → "2.2"); a cited section must exist (extraction) or have been retrieved (answers).
 
 ## Exit criteria (from DEVELOPMENT_PLAN.md, made concrete)
-- [ ] "Book a hotel in Delhi like my Goa trip" returns hotels matched to the stored Goa stay, with a reason (browser + test).
-- [ ] Policy forbidding Akasa removes Akasa before ranking; the UI cites the policy section (browser + test).
-- [ ] Each agent's Agent Card is reachable; the orchestrator discovers agents from cards, not hard-coded logic (test + `curl` each card).
-- [ ] Hotel Agent (Google ADK) works through A2A, including an `input-required` round trip (test + browser).
-- [ ] Calls without a valid scoped token are rejected (tests).
-- [ ] One request shows a single trace spanning all 8 agents (Langfuse).
+- [x] "Book a hotel in Delhi like my Goa trip" returns hotels matched to the stored Goa stay, with a reason (browser + test).
+- [x] Policy forbidding Akasa removes Akasa before ranking; the UI cites the policy section (browser + test).
+- [x] Each agent's Agent Card is reachable; the orchestrator discovers agents from cards, not hard-coded logic (test + `curl` each card).
+- [x] Hotel Agent (Google ADK) works through A2A, including an `input-required` round trip (test + browser).
+- [x] Calls without a valid scoped token are rejected (tests).
+- [x] One request shows a single trace spanning all 8 agents (Langfuse).
 
 ## Keys / setup needed from the owner
 - None new: embeddings use the Gemini key (tested), A2A/ADK need no keys. Generated locally: `AGENT_JWT_SECRET`.

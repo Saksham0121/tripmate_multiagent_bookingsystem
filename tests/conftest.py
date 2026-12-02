@@ -8,7 +8,7 @@ DEV_URL = os.environ.get("DATABASE_URL") or "postgresql://tripmate:tripmate@loca
 TEST_URL = DEV_URL.rsplit("/", 1)[0] + "/tripmate_test"
 os.environ["DATABASE_URL"] = TEST_URL
 os.environ["INTERNAL_API_TOKEN"] = "test-internal-token-0123456789abcdef"
-os.environ.pop("LANGFUSE_PUBLIC_KEY", None)  # tests never send traces
+os.environ["LANGFUSE_PUBLIC_KEY"] = ""  # tests never send traces (an empty env var beats the value in .env)
 os.environ["AGENT_JWT_SECRET"] = "test-agent-jwt-secret-0123456789abcdef"
 os.environ["AGENT_CARD_URLS"] = ""  # every agent in-process over real A2A (ASGI)
 os.environ["RUN_EVENT_WORKER"] = "false"  # tests drive the relay/consumer themselves (never the dev stream)

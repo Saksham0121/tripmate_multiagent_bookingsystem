@@ -105,6 +105,7 @@ services:
     ports: ["8765:8765"]
     environment:
       <<: *py-env
+      RUN_EVENT_WORKER: "false"  # the notification-agent container relays and delivers events
       AGENT_CARD_URLS: http://preference-agent:8801,http://policy-agent:8802,http://flight-agent:8803,http://hotel-agent:8804,http://price-agent:8805,http://booking-agent:8806,http://notification-agent:8807
     depends_on:
       preference-agent: {condition: service_healthy}

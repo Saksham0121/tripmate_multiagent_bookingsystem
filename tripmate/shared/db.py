@@ -166,6 +166,8 @@ def make_pool(url: str | None = None) -> AsyncConnectionPool:
 async def open_pool(pool: AsyncConnectionPool | None = None) -> AsyncConnectionPool:
     pool = pool or make_pool()
     await pool.open(wait=True, timeout=10)
-    async with pool.connection() as conn:
+    async with pool.connection() as conn, conn.transaction():
+        # Several services start at once (compose); concurrent CREATE/ALTERs deadlock, so bootstrap one at a time.
+        await conn.execute("SELECT pg_advisory_xact_lock(7261001)")
         await conn.execute(SCHEMA)
     return pool

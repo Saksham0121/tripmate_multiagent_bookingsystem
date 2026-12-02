@@ -3,9 +3,9 @@
 > Updated at the **end of every coding session** (RULES.md #4).
 > Newest session log entry goes on top. Task IDs refer to [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md).
 
-**Current phase:** Phase 3 🔨 in progress (1/11 tasks, 0/6 exit criteria) — next: P3.2 Preference / Memory Agent
+**Current phase:** Phase 3 ✅ done (11/11 tasks, 6/6 exit criteria) — next: write `docs/plans/phase-4.md` (hardening + interview demo)
 **Mode:** demo (no real bookings, no real money)
-**Last updated:** 2026-12-02 (session 9)
+**Last updated:** 2026-12-02 (session 10)
 
 ---
 
@@ -16,7 +16,7 @@
 | 0. Design | ✅ Done | — | — | ARCHITECTURE.md, COMPONENTS.md |
 | 1. Foundation + flight booking slice | ✅ Done | 13 / 13 | 7 / 7 | [docs/plans/phase-1.md](docs/plans/phase-1.md) |
 | 2. Full booking engine | ✅ Done | 12 / 12 | 6 / 6 | [docs/plans/phase-2.md](docs/plans/phase-2.md) |
-| 3. Memory, policy and A2A | 🔨 In progress | 1 / 11 | 0 / 6 | [docs/plans/phase-3.md](docs/plans/phase-3.md) |
+| 3. Memory, policy and A2A | ✅ Done | 11 / 11 | 6 / 6 | [docs/plans/phase-3.md](docs/plans/phase-3.md) |
 | 4. Hardening and interview demo | ⏳ Not started | 0 / 10 | 0 / 5 | — |
 
 Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
@@ -56,16 +56,16 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 
 ### Phase 3: Memory, policy and A2A
 - [x] P3.1 pgvector setup
-- [ ] P3.2 Preference / Memory Agent
-- [ ] P3.3 Policy Agent
-- [ ] P3.4 Precedence in ranking
-- [ ] P3.5 A2A servers
-- [ ] P3.6 Discovery + client
-- [ ] P3.7 Agent auth
-- [ ] P3.8 Hotel Agent on another framework
-- [ ] P3.9 Trace propagation
-- [ ] P3.10 Multi-intent + follow-ups
-- [ ] P3.11 Compose update
+- [x] P3.2 Preference / Memory Agent
+- [x] P3.3 Policy Agent
+- [x] P3.4 Precedence in ranking
+- [x] P3.5 A2A servers
+- [x] P3.6 Discovery + client
+- [x] P3.7 Agent auth
+- [x] P3.8 Hotel Agent on another framework
+- [x] P3.9 Trace propagation
+- [x] P3.10 Multi-intent + follow-ups
+- [x] P3.11 Compose update
 
 ### Phase 4: Hardening and interview demo
 - [ ] P4.1 Prompt-injection defence
@@ -133,6 +133,19 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 | 2026-12-02 | Agent auth: orchestrator-signed HS256 JWTs (≤ 5 min, `aud` per agent, `scope` per skill, `sub` = user) via PyJWT; production path = OAuth2 client-credentials + RS256 + mTLS | Same claims as the production design without running an auth server locally; JWT verification shouldn't be hand-rolled |
 | 2026-12-02 | Embeddings through Gemini's OpenAI-compatible `/embeddings` (no `task_type`), 768 dims, cached in Postgres by `sha256(model|text)`; vectors passed as text literals (no pgvector package) | Tested with the current key; one client for LLM + embeddings; RULES #24 |
 | 2026-12-02 | Phase 3 order: memory + policy in-process first (P3.1–P3.4, P3.10), then all agents behind A2A in one sweep (P3.5–P3.7) with the Phase 2 suite as the safety net | Fast tests while features are built; the A2A move is then mechanical |
+| 2026-12-02 | A2A payloads travel as JSON text inside the data part (`input_json`/`output_json`) | Protobuf `Struct` numbers are doubles: 600000 paise arrived as 600000.0 (RULES #7) |
+| 2026-12-02 | Skill id also in an `x-tripmate-skill` header; HTTP middleware verifies aud + scope before any A2A handling; executor re-checks and requires header = payload skill | Reject bad tokens with 401/403 before work; same check works for the ADK app |
+| 2026-12-02 | Booking, memory and notification agents take the user only from the token's `sub` | A forged payload can't act for another user (RULES #18) |
+| 2026-12-02 | Typed errors cross A2A (`ProviderError`, `PaymentError`, `SearchError`…) | Saga / payment / search-failure logic stays unchanged |
+| 2026-12-02 | Read/quote skills retried once after a transport error; create/cancel/refund never | RULES #9 |
+| 2026-12-02 | Preferences = free text + structured hints; ranking uses hints only, to reorder (soft); stored text never enters an LLM prompt | Precedence policy > constraints > preferences > price (RULES #16); prompt-injection via memory impossible |
+| 2026-12-02 | "Like my X trip": reference resolved by city metadata (never guessed), then stars ≥ reference, price within ±40 %, ranked by embedding similarity, with a reason | COMPONENTS §2 two-step retrieval |
+| 2026-12-02 | Policy rules extracted by the LLM once per policy version and validated by code; policy applied before ranking, never relaxed; fail closed if rules can't be loaded | RULES #11, #16 |
+| 2026-12-02 | Multi-intent: up to 3 sub-requests per message, run in order, extra ones skipped with a note; "the second one" mapped to an offer id by code | RULES #12, #25 |
+| 2026-12-02 | Hotel Agent (ADK) asks back only when its top two hotels are within 1 % and differ in free breakfast; `/demo/ask-next` forces it | Asking on any visible tie made every Delhi search ask |
+| 2026-12-02 | Trace context stored in state; approve/pay runs continue the request's trace | ARCHITECTURE §10.6: one trace per request across interrupts |
+| 2026-12-02 | In compose the Notification Agent's container runs the outbox relay + Redis consumer (API: `RUN_EVENT_WORKER=false`) | The agent that owns delivery runs it; single-process dev keeps it in the API |
+| 2026-12-02 | Schema bootstrap under a Postgres advisory lock | 7 agent containers starting together deadlocked on the ALTERs (found in compose) |
 | 2026-12-02 | CopilotKit runtime telemetry disabled (`COPILOTKIT_TELEMETRY_DISABLED=true` in `web/.env.local`) | Privacy; nothing leaves the machine unasked |
 
 ## Blockers / open questions
@@ -200,6 +213,20 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 **Fixed:** saga message showed the internal id `stay1`; now the readable label.
 **Exit criteria met (3/6):** price rise → back to approval, no order; hotel failure → user asked, cancel all → flight cancelled + one refund per item; duplicate webhook processed once.
 **Next:** P2.1 (Better Auth + thread ownership), then P2.8 (manage bookings).
+
+### 2026-12-02: Session 10 (Phase 3: P3.2–P3.11, exit criteria)
+**Done:** P3.2 memory (per-user pgvector recall, preferences with structured hints, stays remembered once per booking, "like my X trip" two-step retrieval with reasons, Preferences tab). P3.3 Policy Agent (demo policy, section chunks with heading paths, LLM rule extraction cached per version and validated by code, cited answers) + P3.4 policy-first ranking (airlines, cabin, nightly cap, advance days; never relaxed; notes on cards). P3.10 multi-intent (≤ 3, in order, each with its own approval) + follow-ups ("the second one", "make it Air India instead"). P3.5–P3.7 every agent behind A2A (a2a-sdk 1.4, JSON-RPC), discovery by skill from Agent Cards, scoped HS256 tokens (aud/scope/sub) checked before any work, typed errors, read-only retries. P3.8 Hotel Agent rebuilt on Google ADK 2.15.1 (`to_a2a`), asking back via a long-running tool (= `input-required`). P3.9 one trace across all 8 agents (traceparent over A2A, through the outbox, and across approve/pay runs via state). P3.11 Dockerfiles + compose `stack` profile with each agent in its own container. Also: `next build` fixed (home route per request).
+**Tests:** `uv run pytest -q` → 233 passed (new: test_memory 12, test_policy 11, test_multi_intent 5, test_a2a 19, test_hotel_adk 7, test_tracing 1, + API/router/conversation/config tests). Live: `-m live tests/conversations` 15/15 (earlier run; policy/booking types re-run after the router fix 4/4), policy rule extraction 1/1, embeddings 1/1. ruff clean; web tsc + eslint clean; `npm run build` passes.
+**Exit criteria (6/6):**
+1. ✅ "like my Goa trip": browser (Alice) booked a real Goa stay `DEMO-ETVSX2` (All Seasons Guest House, 3★, ₹1,659) → "Book a hotel near Delhi airport on 15 December for 1 night, like my Goa trip" → 5 hotels, all ≥ 3★ within ±40 % of ₹1,659, each "…like your Goa stay" (+ test).
+2. ✅ Policy: real BOM→DEL search → "Akasa Air (QP) flights removed: not an approved airline (Travel Policy §2.1)" (also SpiceJet, Air India Express); user asking for Akasa still gets only 6E/AI (test). Policy questions answered with citations in the browser (§2.2 cabin, §3.2 hotel cap).
+3. ✅ Agent Cards: all 7 fetched over HTTP between compose containers (`/.well-known/agent-card.json`, skills listed); the orchestrator routes by skill id from cards (test: a renamed agent still receives `search_hotels`).
+4. ✅ ADK Hotel Agent: browser showed the hotel-agent's tie-break question (`/demo/ask-next`), answer → same A2A task completed → results; tests cover the natural tie, preference auto-answer and dismissal.
+5. ✅ Tokens: 7 rejection cases (none, garbage, expired, other audience, wrong scope, wrong issuer, wrong key) → 401/403 with no work done; user taken from `sub`, not the payload.
+6. ✅ Langfuse Cloud: the interview sentence booked on the compose stack (`DEMO-4ORTWJ` + `DEMO-KT0QSH`, ₹7,529) → one trace with spans from all 8 agents (orchestrator run + resumes, policy, preference, flight, hotel/ADK, price, booking, notification).
+**Found and fixed:** protobuf Struct turned paise into floats (now JSON text); a2a client wraps transport errors (retry logic); ADK's generic failure lost error types; tie-break asked on every Delhi search (narrowed to top two); Groq 429s during browser checks (fallback worked, just slow); "Can I book business class…" routed as a booking (router prompt); policy citations "§2.2" vs "2.2"; 7 containers deadlocked bootstrapping the schema (advisory lock + test); `next build` failed on the session check; tests were sending spans to Langfuse because `.env` re-supplied the key (now forced empty + test).
+**Known, not fixed:** `datetime.now()`/`date.today()` in policy advance-days and manage tests means date-bound fixtures (15–16 Dec 2026) stop matching after ~12 Dec 2026; a2a-sdk logs a deprecation warning for its legacy tracing; the compose stack is left running on 8765/3007 (stop with `docker compose --profile stack down`).
+**Next:** write `docs/plans/phase-4.md` (prompt-injection red team, hallucination guards, resilience, scenario switches panel, observability, load test, security review, crash drills, docs + demo script).
 
 ### 2026-12-02: Session 9 (Phase 3 planning + P3.1)
 **Done:** Pushed Phase 1 + 2 to `main` (fast-forward, 32 commits, secret scan clean). Branch `phase-3`. Wrote [docs/plans/phase-3.md](docs/plans/phase-3.md) (P3.1–P3.11, verified library APIs, review focus, exit criteria) after probing the libraries in a scratch venv: `a2a-sdk` 1.4.0 server + client round trip over ASGI including `input-required` → `completed`; `google-adk` 2.15.1 `to_a2a` + long-running tools → `input-required`, installs alongside a2a-sdk 1.4.0. Recorded design deviations in COMPONENTS/ARCHITECTURE (embeddings endpoint, HS256 agent tokens, ADK hotel agent without LLM). P3.1: `CREATE EXTENSION vector`, tables `user_memory` (HNSW cosine), `policy_chunks`, `policy_rules`, `embedding_cache`; `shared/embeddings.py` (`embed` with Postgres cache + one batched call for misses, `vector_literal` with a 768-dim check, `EmbeddingError`).

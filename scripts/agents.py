@@ -14,7 +14,9 @@ from contextlib import asynccontextmanager
 
 import uvicorn
 
+from tripmate.orchestrator import events
 from tripmate.orchestrator.agents import AGENTS
+from tripmate.shared.config import get_settings
 from tripmate.shared.db import open_pool
 from tripmate.shared.tracing import init_tracing
 
@@ -46,7 +48,12 @@ async def main(names: list[str]):
     servers = [uvicorn.Server(uvicorn.Config(build(f, f"http://{host}:{port}"), host=bind, port=port,
                                              log_level="warning")) for f, port in chosen.values()]
     print("agents on", ", ".join(f"{n}:{p}" for n, (_, p) in chosen.items()), flush=True)
-    await asyncio.gather(*(s.serve() for s in servers))
+    jobs = [s.serve() for s in servers]
+    if "notification-agent" in chosen and get_settings().run_event_worker:
+        # The Notification Agent owns delivery: outbox relay + Redis Stream consumer run in its process.
+        events_pool = await open_pool()
+        jobs.append(events.run_forever(events_pool, get_settings().redis_url))
+    await asyncio.gather(*jobs)
 
 if __name__ == "__main__":
     asyncio.run(main(sys.argv[1:]))
