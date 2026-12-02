@@ -16,11 +16,12 @@ FIELD_NAMES = {"origin": "where you're flying from", "destination": "where you'r
                "check_in": "the check-in date", "nights": "how many nights"}
 
 
-async def route(state: TripState) -> dict:
+async def route(state: TripState, config) -> dict:
     human = [m.content for m in state["messages"][state.get("turn_start", 0):] if isinstance(m, HumanMessage)]
     text = "\n".join(f"Message {i}: {t}" for i, t in enumerate(human, 1))
     req = await router.route(text, date.today())
-    return {"request": req.model_dump(mode="json"), "search_results": RESET, "ranked": {}, "errors": [],
+    owner = state.get("owner_id") or config["configurable"].get("user_id")  # first run claims the thread
+    return {"owner_id": owner, "request": req.model_dump(mode="json"), "search_results": RESET, "ranked": {}, "errors": [],
             "budget_report": {}, "relaxations_applied": [], "radius_km": {}, "retry_count": 0,
             "approval_error": None, "selected": {}, "approved_total": None, "booking_key": None,
             "booking_refs": {}, "payment": None, "payment_error": None, "failed_item": None,

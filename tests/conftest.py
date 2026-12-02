@@ -7,6 +7,8 @@ import pytest
 DEV_URL = os.environ.get("DATABASE_URL") or "postgresql://tripmate:tripmate@localhost:55432/tripmate"
 TEST_URL = DEV_URL.rsplit("/", 1)[0] + "/tripmate_test"
 os.environ["DATABASE_URL"] = TEST_URL
+os.environ["INTERNAL_API_TOKEN"] = "test-internal-token-0123456789abcdef"
+os.environ.pop("LANGFUSE_PUBLIC_KEY", None)  # tests never send traces
 
 from tripmate.shared.config import get_settings
 from tripmate.shared.db import open_pool

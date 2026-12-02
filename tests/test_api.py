@@ -1,0 +1,106 @@
+"""HTTP-level auth and ownership (review focus 1). Uses the real app + test database; never reaches the LLM."""
+
+import uuid
+
+import pytest
+from fastapi import HTTPException
+from fastapi.testclient import TestClient
+from starlette.requests import Request
+
+from tests.conftest import DB_UP
+from tripmate.shared.auth import verify_internal
+from tripmate.shared.config import get_settings
+
+TOKEN = get_settings().internal_api_token
+
+
+def req(headers: dict) -> Request:
+    return Request({"type": "http", "headers": [(k.lower().encode(), v.encode()) for k, v in headers.items()]})
+
+
+def auth(user="alice", email="alice@example.com", token=None) -> dict:
+    return {"authorization": f"Bearer {token or TOKEN}", "x-tripmate-user": user, "x-tripmate-email": email}
+
+
+def test_verify_internal_accepts_token_and_user():
+    ctx = verify_internal(req(auth()))
+    assert ctx.user_id == "alice" and ctx.email == "alice@example.com"
+
+
+@pytest.mark.parametrize("headers", [
+    {},
+    {"authorization": "Bearer wrong", "x-tripmate-user": "alice"},
+    {"authorization": f"Bearer {TOKEN}"},  # no user
+    {"x-tripmate-user": "alice"},          # no token
+])
+def test_verify_internal_rejects(headers):
+    with pytest.raises(HTTPException) as e:
+        verify_internal(req(headers))
+    assert e.value.status_code == 401
+
+
+def run_input(thread_id: str) -> dict:
+    return {"threadId": thread_id, "runId": str(uuid.uuid4()), "state": {}, "tools": [], "context": [],
+            "forwardedProps": {}, "messages": []}
+
+
+@pytest.fixture
+def client():
+    if not DB_UP:
+        pytest.skip("Postgres not running (make up)")
+    from tripmate.orchestrator import api
+    with TestClient(api.app) as c:
+        yield c, api
+
+
+
+@pytest.mark.db
+def test_agent_requires_internal_auth(client):
+    c, _ = client
+    assert c.post("/agent", json=run_input(str(uuid.uuid4()))).status_code == 401
+
+
+@pytest.mark.db
+def test_other_users_thread_is_forbidden_and_untouched(client):
+    c, api = client
+    thread = str(uuid.uuid4())
+    cfg = {"configurable": {"thread_id": thread}}
+    c.portal.call(api.state["graph"].aupdate_state, cfg, {"owner_id": "alice"}, "clarify")
+    before = c.portal.call(api.state["graph"].aget_state, cfg)
+
+    r = c.post("/agent", json=run_input(thread), headers=auth(user="bob", email="bob@example.com"))
+    assert r.status_code == 403
+    after = c.portal.call(api.state["graph"].aget_state, cfg)
+    assert after.config["configurable"]["checkpoint_id"] == before.config["configurable"]["checkpoint_id"]
+
+
+@pytest.mark.db
+def test_demo_switch_and_checkout_need_auth(client):
+    c, _ = client
+    assert c.post("/demo/fail-next", json={"kind": "hotel"}).status_code == 401
+    assert c.post("/sandbox-pay/checkout", json={"order_id": "x", "method": "upi", "outcome": "success"}).status_code == 401
+
+
+@pytest.mark.db
+def test_checkout_only_for_own_order(client):
+    c, api = client
+    from tripmate.agents.booking_agent import payments
+    from tripmate.shared.schemas import Money
+    order = c.portal.call(payments.create_order, api.state["pool"], Money.from_rupees(100), uuid.uuid4().hex * 2,
+                          "alice")
+    body = {"order_id": order["order_id"], "method": "upi", "outcome": "success"}
+    assert c.post("/sandbox-pay/checkout", json=body, headers=auth(user="bob")).status_code == 404
+    assert c.post("/sandbox-pay/checkout", json=body, headers=auth(user="alice")).json()["signature"]
+
+
+@pytest.mark.db
+def test_webhook_stays_signature_authenticated(client):
+    c, _ = client
+    r = c.post("/webhooks/payments", content=b"{}", headers={"x-webhook-signature": "bad", "x-webhook-event-id": "e"})
+    assert r.status_code == 400
+
+
+@pytest.mark.db
+def test_health_is_public(client):
+    c, _ = client
+    assert c.get("/health").json()["status"] == "ok"

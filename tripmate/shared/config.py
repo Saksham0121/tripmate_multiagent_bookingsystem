@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     llm_primary_model: str = "openai/gpt-oss-120b"
     llm_fallback_model: str = "gemini-3.5-flash-lite"
 
+    internal_api_token: str = ""  # shared by the Next.js server and this API; the browser never sees it
     payment_provider: Literal["sandbox", "razorpay"] = "sandbox"
     # Local-only secrets for the simulated gateway (test defaults; real values come from .env).
     sandbox_pay_key_secret: str = "test-sandbox-key-secret"

@@ -1,17 +1,24 @@
-"""FastAPI app: serves the orchestrator graph over AG-UI (SSE) at /agent."""
+"""FastAPI app: the orchestrator graph over AG-UI (SSE) at /agent, plus payment and demo endpoints.
+
+Only the Next.js server calls this API (internal token + verified user id), except the payment webhook (signed) and
+/health. A chat thread belongs to the user who started it; nobody else can run or resume it.
+"""
 
 import logging
 from contextlib import asynccontextmanager
-from typing import Literal
+from typing import Annotated, Literal
 
-from ag_ui_langgraph import add_langgraph_fastapi_endpoint
-from fastapi import FastAPI, HTTPException, Request
+from ag_ui.core import RunAgentInput
+from ag_ui.encoder import EventEncoder
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import StreamingResponse
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from pydantic import BaseModel
 
 from tripmate.agents.booking_agent import payments, sandbox, sandbox_pay
 from tripmate.orchestrator.graph import build_graph
-from tripmate.shared.config import assert_safe_mode, get_settings
+from tripmate.shared.auth import UserContext, verify_internal
+from tripmate.shared.config import UnsafeConfigError, assert_safe_mode, get_settings
 from tripmate.shared.db import open_pool
 from tripmate.shared.tracing import TracedLangGraphAgent, init_tracing
 
@@ -19,7 +26,10 @@ logging.basicConfig(level=logging.INFO)
 
 settings = get_settings()
 assert_safe_mode(settings)  # refuse to start with live keys in demo mode (RULES.md #6)
+if len(settings.internal_api_token) < 32:
+    raise UnsafeConfigError("INTERNAL_API_TOKEN must be set (32+ chars)")
 state: dict = {}
+CurrentUser = Annotated[UserContext, Depends(verify_internal)]
 
 
 @asynccontextmanager
@@ -28,22 +38,16 @@ async def lifespan(app: FastAPI):
     pool = await open_pool()
     checkpointer = AsyncPostgresSaver(pool)
     await checkpointer.setup()
-    state["pool"] = pool
-    add_langgraph_fastapi_endpoint(
-        app,
-        TracedLangGraphAgent(
-            name="tripmate",
-            description="Searches and books flights and hotels (demo mode: no real tickets or payments).",
-            graph=build_graph(checkpointer, pool),
-            # shortcut: single demo user until Better Auth lands in P2.1
-            config={"recursion_limit": 25, "configurable": {"user_id": "demo-user"},
-                    "callbacks": init_tracing()},
-            emit_raw_events=False,
-            emit_interrupt_outcome=True,  # standard AG-UI interrupts for the CopilotKit v2 client
-            enable_legacy_on_interrupt_event=False,
-        ),
-        "/agent",
-    )
+    graph = build_graph(checkpointer, pool)
+    state.update(pool=pool, graph=graph, agent=TracedLangGraphAgent(
+        name="tripmate",
+        description="Searches and books flights and hotels (demo mode: no real tickets or payments).",
+        graph=graph,
+        config={"recursion_limit": 25, "callbacks": init_tracing()},
+        emit_raw_events=False,
+        emit_interrupt_outcome=True,  # standard AG-UI interrupts for the CopilotKit v2 client
+        enable_legacy_on_interrupt_event=False,
+    ))
     yield
     await pool.close()
 
@@ -58,6 +62,23 @@ async def health() -> dict:
     return {"status": "ok", "mode": settings.tripmate_mode}
 
 
+@app.post("/agent")
+async def run_agent(input_data: RunAgentInput, request: Request, user: CurrentUser):
+    snap = await state["graph"].aget_state({"configurable": {"thread_id": input_data.thread_id}})
+    owner = (snap.values or {}).get("owner_id")
+    if owner and owner != user.user_id:  # review focus 1: never run or resume someone else's thread
+        raise HTTPException(403, "not your conversation")
+    agent = state["agent"].clone()  # per-request copy, as ag-ui-langgraph's own endpoint does
+    agent.config = {**agent.config, "configurable": {**agent.config.get("configurable", {}),
+                                                     "user_id": user.user_id, "user_email": user.email}}
+    encoder = EventEncoder(accept=request.headers.get("accept"))
+
+    async def events():
+        async for event in agent.run(input_data):
+            yield encoder.encode(event)
+    return StreamingResponse(events(), media_type=encoder.get_content_type())
+
+
 class CheckoutIn(BaseModel):
     order_id: str
     method: Literal["card", "upi"]
@@ -65,10 +86,15 @@ class CheckoutIn(BaseModel):
 
 
 @app.post("/sandbox-pay/checkout")
-async def sandbox_checkout(body: CheckoutIn) -> dict:
-    """The simulated gateway's checkout (stands in for Razorpay's servers). Demo mode only."""
+async def sandbox_checkout(body: CheckoutIn, user: CurrentUser) -> dict:
+    """The simulated gateway's checkout (stands in for Razorpay's servers). Demo mode only, own orders only."""
     if settings.payment_provider != "sandbox" or settings.tripmate_mode != "demo":
         raise HTTPException(404)
+    async with state["pool"].connection() as conn:
+        mine = await (await conn.execute("SELECT 1 FROM payments WHERE order_id=%s AND user_id=%s",
+                                         (body.order_id, user.user_id))).fetchone()
+    if not mine:
+        raise HTTPException(404, "order not found")
     try:
         res = await sandbox_pay.checkout(state["pool"], body.order_id, body.method, body.outcome)
     except sandbox_pay.GatewayError as e:
@@ -94,9 +120,9 @@ class FailNextIn(BaseModel):
 
 
 @app.post("/demo/fail-next")
-async def demo_fail_next(body: FailNextIn) -> dict:
+async def demo_fail_next(body: FailNextIn, user: CurrentUser) -> dict:
     """Demo scenario switch: the next booking of this kind is rejected by the sandbox provider. Demo mode only.
-    shortcut: unauthenticated and process-wide; the admin-only demo panel (P4.4) replaces it."""
+    shortcut: any signed-in user and process-wide; the admin-only demo panel (P4.4) replaces it."""
     if settings.tripmate_mode != "demo":
         raise HTTPException(404)
     sandbox.FAIL_NEXT.add(body.kind)
