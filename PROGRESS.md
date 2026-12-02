@@ -15,7 +15,7 @@
 |---|---|---|---|---|
 | 0. Design | ✅ Done | — | — | ARCHITECTURE.md, COMPONENTS.md |
 | 1. Foundation + flight booking slice | ✅ Done | 13 / 13 | 7 / 7 | [docs/plans/phase-1.md](docs/plans/phase-1.md) |
-| 2. Full booking engine | 🔨 In progress | 6 / 12 | 1 / 6 | [docs/plans/phase-2.md](docs/plans/phase-2.md) |
+| 2. Full booking engine | 🔨 In progress | 6 / 12 | 0 / 6 | [docs/plans/phase-2.md](docs/plans/phase-2.md) |
 | 3. Memory, policy and A2A | ⏳ Not started | 0 / 11 | 0 / 6 | — |
 | 4. Hardening and interview demo | ⏳ Not started | 0 / 10 | 0 / 5 | — |
 
