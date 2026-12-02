@@ -1,0 +1,32 @@
+{
+  "scenario": "search",
+  "users": 200,
+  "ramp_s": 5.0,
+  "wall_s": 5.0,
+  "completed": 200,
+  "failed": 0,
+  "scenarios_per_s": 39.93,
+  "latency_ms": {
+    "search": {
+      "n": 200,
+      "p50": 28.4,
+      "p95": 127.5,
+      "p99": 144.4,
+      "max": 180.5,
+      "mean": 40.9
+    },
+    "scenario_total": {
+      "n": 200,
+      "p50": 28.5,
+      "p95": 127.5,
+      "p99": 144.4,
+      "max": 180.5,
+      "mean": 40.9
+    }
+  },
+  "errors": {},
+  "postgres_connections": {
+    "max": 51,
+    "samples": 10
+  }
+}

@@ -44,6 +44,9 @@ AdminUser = Annotated[UserContext, Depends(require_admin)]
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # The Postgres saver binds to the running event loop, so the graph is built here, not at import.
+    if settings.provider_mode == "fixtures":  # load profile (P4.6); refused in live mode at startup
+        from tripmate.shared import fixture_providers
+        fixture_providers.install()
     pool = await open_pool()
     checkpointer = AsyncPostgresSaver(pool)
     await checkpointer.setup()

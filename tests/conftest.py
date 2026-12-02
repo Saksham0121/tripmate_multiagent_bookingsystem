@@ -57,16 +57,7 @@ async def pool():
     await p.close()
 
 
-def bag_of_words_vector(text: str) -> list[float]:
-    """Offline stand-in for the embedding API: texts sharing words get similar vectors."""
-    import hashlib
-    import math
-    import re
-    v = [0.0] * 768
-    for w in re.findall(r"[a-z0-9]+", text.lower()):
-        v[int(hashlib.md5(w.encode()).hexdigest(), 16) % 768] += 1.0
-    n = math.sqrt(sum(x * x for x in v)) or 1.0
-    return [x / n for x in v] if any(v) else [1.0] + [0.0] * 767
+from tripmate.shared.fixture_providers import bag_of_words_vector
 
 
 @pytest.fixture(autouse=True)

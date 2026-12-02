@@ -44,6 +44,9 @@ def build(factory, url):
 async def main(names: list[str]):
     setup_logging()
     init_tracing()
+    if get_settings().provider_mode == "fixtures":  # load profile (P4.6)
+        from tripmate.shared import fixture_providers
+        fixture_providers.install()
     host = os.environ.get("AGENT_HOST", "localhost")  # the hostname other services use to reach this agent
     bind = "0.0.0.0" if host != "localhost" else "127.0.0.1"
     chosen = {n: AGENTS[n] for n in (names or AGENTS)}

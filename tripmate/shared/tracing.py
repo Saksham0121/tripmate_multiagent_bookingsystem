@@ -7,6 +7,7 @@ outbox events so the asynchronous notification joins the same trace. With Langfu
 """
 
 from contextlib import contextmanager
+from typing import ClassVar
 
 from ag_ui_langgraph import LangGraphAgent
 from opentelemetry import context as otel_context
@@ -46,6 +47,16 @@ def openai_client_cls():
 class TracedLangGraphAgent(LangGraphAgent):
     """Tags every AG-UI run with the chat thread as Langfuse session, so the run before the approval
     pause and the run after it show up together."""
+
+    _schema_keys: ClassVar[dict[int, dict]] = {}  # graph id -> keys; shared by the per-request clones
+
+    def get_schema_keys(self, config):
+        # The library rebuilds the graph's JSON schema on every run: ~40% of API CPU under load (P4.6 profile).
+        # Our graph's schema never changes per request, so compute it once per graph.
+        key = id(self.graph)
+        if key not in self._schema_keys:
+            self._schema_keys[key] = super().get_schema_keys(config)
+        return self._schema_keys[key]
 
     async def run(self, input):
         if not _enabled:
