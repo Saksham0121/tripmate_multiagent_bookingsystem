@@ -1,0 +1,96 @@
+"""Shared Pydantic models. Money is always integer paise (RULES.md #7)."""
+
+from datetime import date, datetime
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, Field, StrictInt
+
+TimeWindow = Literal["early_morning", "morning", "afternoon", "evening", "night", "any"]
+
+RequestType = Literal[
+    "search_flights", "book_flight", "book_round_trip", "book_multi_city",
+    "search_hotels", "book_hotel", "book_package",
+    "modify_booking", "cancel_booking", "booking_status", "list_trips",
+    "fare_question", "policy_question", "update_preferences", "out_of_scope",
+]
+
+
+class Money(BaseModel, frozen=True):
+    amount_minor: StrictInt
+    currency: str = "INR"
+
+    @classmethod
+    def from_rupees(cls, rupees: int, currency: str = "INR") -> "Money":
+        return cls(amount_minor=rupees * 100, currency=currency)
+
+    def _check(self, other: "Money") -> None:
+        if other.currency != self.currency:
+            raise ValueError(f"currency mismatch {self.currency} vs {other.currency}")
+
+    def __sub__(self, other: "Money") -> "Money":
+        self._check(other)
+        return Money(amount_minor=self.amount_minor - other.amount_minor, currency=self.currency)
+
+    def __add__(self, other: "Money") -> "Money":
+        self._check(other)
+        return Money(amount_minor=self.amount_minor + other.amount_minor, currency=self.currency)
+
+    def display(self) -> str:
+        rupees, paise = divmod(self.amount_minor, 100)
+        sym = "₹" if self.currency == "INR" else f"{self.currency} "
+        return f"{sym}{rupees:,}" + (f".{paise:02d}" if paise else "")
+
+
+class FlightItem(BaseModel):
+    kind: Literal["flight"] = "flight"
+    item_id: str
+    origin: str | None = None          # IATA
+    destination: str | None = None
+    depart_date: date | None = None
+    flexible_days: int = 0
+    time_window: TimeWindow = "any"
+    max_stops: int | None = None
+    cabin: Literal["economy", "premium_economy", "business", "first"] = "economy"
+    budget: Money | None = None
+    preferred_airlines: list[str] = []  # IATA codes
+
+
+class HotelItem(BaseModel):
+    kind: Literal["hotel"] = "hotel"
+    item_id: str
+    near: str | None = None
+    check_in: date | None = None
+    nights: int = 1
+    rooms: int = 1
+    min_stars: int | None = None
+    budget_per_night: Money | None = None
+    like_trip: str | None = None
+
+
+TripItem = Annotated[FlightItem | HotelItem, Field(discriminator="kind")]
+
+
+class TripRequest(BaseModel):
+    request_type: RequestType
+    items: list[TripItem] = []
+    passengers: int = 1
+    total_budget: Money | None = None
+    sort_by: Literal["price", "duration", "departure", "rating"] = "price"
+    booking_ref: str | None = None
+    question: str | None = None
+    missing_fields: list[str] = []
+
+
+class FlightOffer(BaseModel):
+    offer_id: str          # the only handle the LLM/UI may reference (RULES.md #12)
+    item_id: str
+    provider: Literal["serpapi", "duffel", "sandbox"]
+    airline: str
+    airline_iata: str
+    flight_numbers: list[str]
+    # shortcut: airport-local naive times (fine for India domestic); store tz-aware when going international
+    departs_at: datetime
+    arrives_at: datetime
+    stops: int
+    duration_min: int
+    price: Money

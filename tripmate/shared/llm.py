@@ -1,0 +1,62 @@
+"""Structured LLM calls: Groq primary, Gemini fallback, both via OpenAI-compatible APIs.
+
+Output is schema-enforced and Pydantic-validated (RULES.md #14). Callers never parse free text.
+"""
+
+import logging
+from collections.abc import Awaitable, Callable
+from functools import cache
+
+from openai import AsyncOpenAI
+from pydantic import BaseModel
+
+from tripmate.shared.config import get_settings
+
+log = logging.getLogger(__name__)
+
+GROQ_URL = "https://api.groq.com/openai/v1"
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
+
+
+class LLMUnavailableError(RuntimeError):
+    pass
+
+
+@cache
+def _client(base_url: str, api_key: str) -> AsyncOpenAI:
+    # SDK retries 429/5xx with exponential backoff and honours Retry-After
+    return AsyncOpenAI(base_url=base_url, api_key=api_key, max_retries=2, timeout=60)
+
+
+def _caller(base_url: str, api_key: str) -> Callable[..., Awaitable[BaseModel]]:
+    async def call[T: BaseModel](model_cls: type[T], system: str, user: str, model: str) -> T:
+        resp = await _client(base_url, api_key).chat.completions.parse(
+            model=model,
+            messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
+            response_format=model_cls,
+            temperature=0,
+        )
+        parsed = resp.choices[0].message.parsed
+        if parsed is None:
+            raise ValueError("model returned no parsable output")
+        return parsed
+    return call
+
+
+def _providers() -> list[tuple[Callable[..., Awaitable[BaseModel]], str]]:
+    s = get_settings()
+    return [
+        (_caller(GROQ_URL, s.groq_api_key), s.llm_primary_model),
+        (_caller(GEMINI_URL, s.gemini_api_key), s.llm_fallback_model),
+    ]
+
+
+async def structured_call[T: BaseModel](model_cls: type[T], system: str, user: str) -> T:
+    errors = []
+    for call, model in _providers():
+        try:
+            return await call(model_cls, system, user, model)
+        except Exception as e:  # provider down, rate-limited or invalid output: try the next one
+            log.warning("LLM %s failed: %s", model, e)
+            errors.append(f"{model}: {e}")
+    raise LLMUnavailableError("; ".join(errors))
