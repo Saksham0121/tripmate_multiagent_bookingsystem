@@ -514,17 +514,18 @@ Defence in depth:
 tripmate/
 ├── docker-compose.yml          # postgres+pgvector, redis, langfuse, backend, agents, web
 ├── web/                        # Next.js + CopilotKit + Tailwind/shadcn: chat, approval, My Trips, preferences
-├── orchestrator/               # FastAPI gateway (AG-UI endpoint) + LangGraph graph, router, nodes, state
-├── agents/
-│   ├── flight_agent/           # A2A server; serpapi + duffel adapters
-│   ├── hotel_agent/            # separate service, different framework (e.g. Google ADK)
-│   ├── price_agent/
-│   ├── policy_agent/
-│   ├── preference_agent/
-│   ├── booking_agent/          # payments, orders, change/cancel/refund, saga ledger
-│   │   └── providers/          # sandbox (demo, with scenario switches) | duffel
-│   └── notification_agent/     # Redis Stream consumer → in-app + email
-├── shared/                     # Pydantic schemas (messages, money), tracing setup
+├── tripmate/                   # one Python package (as built in Phase 1):
+│   ├── orchestrator/           # FastAPI gateway (AG-UI endpoint) + LangGraph graph, router, nodes, state
+│   ├── agents/
+│   │   ├── flight_agent/           # A2A server; serpapi + duffel adapters
+│   │   ├── hotel_agent/            # separate service, different framework (e.g. Google ADK)
+│   │   ├── price_agent/
+│   │   ├── policy_agent/
+│   │   ├── preference_agent/
+│   │   ├── booking_agent/          # payments, orders, change/cancel/refund, saga ledger
+│   │   │   └── providers/          # sandbox (demo, with scenario switches) | duffel
+│   │   └── notification_agent/     # Redis Stream consumer → in-app + email
+│   ├── shared/                     # Pydantic schemas (messages, money), tracing setup
 ├── data/policies/              # travel policy documents to embed
 └── tests/                      # incl. one test conversation per request_type
 ```

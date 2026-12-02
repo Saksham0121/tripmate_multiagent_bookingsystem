@@ -3,9 +3,9 @@
 > Updated at the **end of every coding session** (RULES.md #4).
 > Newest session log entry goes on top. Task IDs refer to [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md).
 
-**Current phase:** Phase 0 (design) complete → **next: Phase 1**
+**Current phase:** Phase 1 — 🔨 12/13 tasks done, 6/7 exit criteria met (only Langfuse tracing left)
 **Mode:** demo (no real bookings, no real money)
-**Last updated:** 2026-12-02
+**Last updated:** 2026-12-02 (session 1)
 
 ---
 
@@ -14,7 +14,7 @@
 | Phase | Status | Tasks done | Exit criteria met | Detailed plan |
 |---|---|---|---|---|
 | 0. Design | ✅ Done | — | — | ARCHITECTURE.md, COMPONENTS.md |
-| 1. Foundation + flight booking slice | ⏳ Not started | 0 / 13 | 0 / 7 | `docs/plans/phase-1.md` (to write) |
+| 1. Foundation + flight booking slice | 🔨 In progress | 12 / 13 | 6 / 7 | [docs/plans/phase-1.md](docs/plans/phase-1.md) |
 | 2. Full booking engine | ⏳ Not started | 0 / 11 | 0 / 6 | — |
 | 3. Memory, policy and A2A | ⏳ Not started | 0 / 11 | 0 / 6 | — |
 | 4. Hardening and interview demo | ⏳ Not started | 0 / 10 | 0 / 5 | — |
@@ -26,19 +26,19 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 ## Task checklist
 
 ### Phase 1: Foundation + flight booking slice
-- [ ] P1.1 Repo setup
-- [ ] P1.2 Local infra (Docker Compose)
-- [ ] P1.3 Config + demo-mode guard
-- [ ] P1.4 Shared schemas
-- [ ] P1.5 LLM client (Gemini + Groq fallback)
-- [ ] P1.6 Router
-- [ ] P1.7 Flight Agent (SerpApi + fixtures)
-- [ ] P1.8 Deterministic nodes (rank, budget, loop guard)
-- [ ] P1.9 Orchestrator graph + PostgresSaver
-- [ ] P1.10 Sandbox Provider (flights)
-- [ ] P1.11 Backend API (AG-UI)
-- [ ] P1.12 Web UI v1
-- [ ] P1.13 Tracing v1 (Langfuse)
+- [x] P1.1 Repo setup
+- [x] P1.2 Local infra (Docker Compose)
+- [x] P1.3 Config + demo-mode guard
+- [x] P1.4 Shared schemas
+- [x] P1.5 LLM client (Groq primary + Gemini fallback)
+- [x] P1.6 Router
+- [x] P1.7 Flight Agent (SerpApi + fixtures)
+- [x] P1.8 Deterministic nodes (rank, budget, loop guard)
+- [x] P1.9 Orchestrator graph + PostgresSaver
+- [x] P1.10 Sandbox Provider (flights)
+- [x] P1.11 Backend API (AG-UI)
+- [x] P1.12 Web UI v1
+- [ ] P1.13 Tracing v1 (Langfuse) — code hook done (`tripmate/shared/tracing.py`, no-op without keys); **no Langfuse instance yet**, so not verified
 
 ### Phase 2: Full booking engine
 - [ ] P2.1 User auth (Auth.js)
@@ -90,6 +90,13 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 | 2026-12-02 | ~~Gemini Flash primary, Groq fallback~~ → **Groq `openai/gpt-oss-120b` primary, Gemini `gemini-3.5-flash-lite` fallback**, both through one OpenAI-compatible client | Tested with real keys: both return correct strict-schema JSON; Groq is far faster, Gemini's native endpoint is closed to this key and `gemini-3.8-flash` was overloaded |
 | 2026-12-02 | Embeddings: `gemini-embedding-001` at 768 dims | Tested, works with the current key |
 | 2026-12-02 | Agents in-process (Phases 1–2), behind A2A from Phase 3 | Faster start; same Pydantic interfaces, so no rewrite |
+| 2026-12-02 | CopilotKit **v2** API (`@copilotkit/react-core/v2`, `@copilotkit/runtime/v2` + `HttpAgent`) and standard AG-UI interrupts (`emit_interrupt_outcome=True`) | v1 API is deprecated in CopilotKit 1.91; standard interrupts resume via `RunAgentInput.resume[]` |
+| 2026-12-02 | Ports: Postgres 55432, Redis 56379, API 8765, web 3007 | Owner already runs Postgres on 5433 and something on 8000 |
+| 2026-12-02 | Budget relaxation (Phase 1) is a single deterministic step inside `rank`: drop airline preference only if that brings the trip within budget. No re-search loop yet | No loop = nothing to bound; the re-search loop with `retry_count` arrives with multi-item search (P2.4) |
+| 2026-12-02 | Idempotency key fixed at approval time (`sha256(thread:turn_start:offer_id)`) and stored in state as `booking_key` | Any retry/resume of the book step reuses it |
+| 2026-12-02 | Clarifying questions are normal chat replies (not interrupts); the router re-reads all user messages of the current request | Simpler UI; the answer naturally joins the earlier context |
+| 2026-12-02 | Next.js 16 page renders the CopilotKit app client-only (`useSyncExternalStore` guard) | CopilotKit creates random ids during render, which Next 16 refuses to prerender |
+| 2026-12-02 | CopilotKit runtime telemetry disabled (`COPILOTKIT_TELEMETRY_DISABLED=true` in `web/.env.local`) | Privacy; nothing leaves the machine unasked |
 
 ## Blockers / open questions
 
@@ -98,13 +105,31 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 - [x] **Gemini key (new one)**: embeddings work (`gemini-embedding-001`, 768 dims). Native `generateContent` returns empty 404s for this key, and Google says older models are closed to new users. **Text generation works through Gemini's OpenAI-compatible endpoint** (`/v1beta/openai/chat/completions`, `gemini-3.5-flash` answered). `gemini-3.8-flash` returned 503 "high demand" and `gemini-2.5-flash` is retired for new users. Consequence: use one OpenAI-compatible client for both Gemini and Groq.
 - [x] **SerpApi key works** (2026-12-02): real BOM→DEL 15 Dec flights (58 options) and DEL-airport hotels (20) saved as fixtures in `tests/fixtures/serpapi/` (API key stripped). 2 of 250 monthly searches used. Note: the cheapest non-stop morning IndiGo flight in that data is ₹6,584, **above the ₹6,000 budget**, so the real example exercises the over-budget path.
 - Serper.dev key: web search only (no flights/hotels endpoints). Not used.
-- [ ] Docker Desktop must be running (installed, daemon off). Needed for P1.2.
-- [ ] Install `uv` (P1.1). Python 3.13.5 is present; use it instead of 3.12.
+- [x] Docker running; `uv` 0.13 installed via Homebrew; Python 3.13.5.
+- [ ] **Langfuse (P1.13)**: choose self-hosted (adds ~5 containers: web, worker, ClickHouse, MinIO, its own Postgres) or Langfuse Cloud free tier (needs the owner's account + keys). Then set `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` / `LANGFUSE_HOST` in `.env`.
+- [ ] DB tests write into the dev database (rows with user `u1`/`demo-user`). Shortcut; move tests to a separate `tripmate_test` database in Phase 2.
+- 3 of 250 SerpApi searches used this month (2 fixtures + 1 live UI run; later runs hit the Redis cache).
 - Keys are stored only in `.env` (permissions 600, git-ignored). Rotate them later since they were pasted into chat.
 
 ---
 
 ## Session log
+
+### 2026-12-02: Session 1 (Phase 1)
+**Done:** P1.1–P1.12 (repo, compose, config + demo guard, schemas, LLM client, router, SerpApi flight adapter + cache, ranking/budget, LangGraph orchestrator with approval interrupt + reprice + Postgres checkpoints, sandbox booking ledger, FastAPI AG-UI endpoint, Next.js + CopilotKit UI). P1.13 code hook only.
+**Tests:** `uv run pytest -q` → 52 passed (2 live deselected); `uv run pytest -m live` → 2 passed (Groq + Gemini real calls, router on the example sentence); `ruff` clean; web `tsc` + `eslint` clean.
+**Exit criteria checked:**
+1. ✅ Example request end to end in the browser → approval card (all options flagged over the ₹6,000 budget, cheapest ₹584 over) → Approve → `DEMO-1BMCYU`.
+2. ✅ "Book a non-stop flight from Mumbai to Delhi" → "Could you tell me the travel date?" → "15 December, morning please" → approval card with context kept (browser).
+3. ✅ Backend killed while the approval card was open, restarted, Approve clicked → booked `DEMO-NJHB91` (browser). Also an automated test with fresh graph + checkpointer objects.
+4. ✅ No double booking: 5 concurrent confirms with one key → 1 booking (test); ledger has 46 rows / 46 unique keys.
+5. ✅ `RAZORPAY_KEY_ID=rzp_live_…` → app import raises `UnsafeConfigError` (test + real check).
+6. ✅ All unit tests run without network (SerpApi fixtures, mocked LLM).
+7. ❌ Langfuse trace: no Langfuse instance yet (see blockers).
+**Also verified in browser:** Cancel on the approval card books nothing.
+**Decisions:** 8 new rows in the Decisions table.
+**Blockers:** Langfuse hosting choice.
+**Next:** decide Langfuse option → finish P1.13 → close Phase 1 → write `docs/plans/phase-2.md`.
 
 <!-- Template, copy for each session, newest on top:
 ### YYYY-MM-DD: Session N (Phase X)
