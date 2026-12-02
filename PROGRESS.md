@@ -3,9 +3,9 @@
 > Updated at the **end of every coding session** (RULES.md #4).
 > Newest session log entry goes on top. Task IDs refer to [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md).
 
-**Current phase:** Phase 3 ✅ done (11/11 tasks, 6/6 exit criteria) — next: write `docs/plans/phase-4.md` (hardening + interview demo)
+**Current phase:** Phase 3 ✅ done; Phase 4 planned ([docs/plans/phase-4.md](docs/plans/phase-4.md)), development not started — waiting for the go-ahead
 **Mode:** demo (no real bookings, no real money)
-**Last updated:** 2026-12-02 (session 10)
+**Last updated:** 2026-12-02 (session 11)
 
 ---
 
@@ -17,7 +17,7 @@
 | 1. Foundation + flight booking slice | ✅ Done | 13 / 13 | 7 / 7 | [docs/plans/phase-1.md](docs/plans/phase-1.md) |
 | 2. Full booking engine | ✅ Done | 12 / 12 | 6 / 6 | [docs/plans/phase-2.md](docs/plans/phase-2.md) |
 | 3. Memory, policy and A2A | ✅ Done | 11 / 11 | 6 / 6 | [docs/plans/phase-3.md](docs/plans/phase-3.md) |
-| 4. Hardening and interview demo | ⏳ Not started | 0 / 10 | 0 / 5 | — |
+| 4. Hardening and interview demo | ⏳ Not started (plan written) | 0 / 10 | 0 / 5 | [docs/plans/phase-4.md](docs/plans/phase-4.md) |
 
 Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 
@@ -213,6 +213,13 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 **Fixed:** saga message showed the internal id `stay1`; now the readable label.
 **Exit criteria met (3/6):** price rise → back to approval, no order; hotel failure → user asked, cancel all → flight cancelled + one refund per item; duplicate webhook processed once.
 **Next:** P2.1 (Better Auth + thread ownership), then P2.8 (manage bookings).
+
+### 2026-12-02: Session 11 (Phase 4 planning)
+**Done:** pushed Phase 3 to `main` (fast-forward, 9 commits, secret scan clean). Wrote [docs/plans/phase-4.md](docs/plans/phase-4.md) from the current code: where things stand, global constraints, review focus, file structure, P4.1–P4.10 with interfaces and tests, exit criteria, owner inputs, order. Branch `phase-4`. **No Phase 4 code written** (owner asked for the plan only).
+**Plan decisions (to confirm when development starts):** admin = `ADMIN_EMAILS` allow-list; scenario switches per admin user, one-shot, audited, demo mode only (replace `/demo/fail-next`, `/demo/ask-next`); load test and crash drills run against `PROVIDER_MODE=fixtures` (no SerpApi/LLM quota used); load generator is a small httpx + asyncio script (no Locust/k6 dependency); recovery sweeper resumes threads stuck after payment capture or mid-compensation (needs `payments.thread_id`).
+**Tests:** none run (planning only).
+**Blockers:** Part 4 text of the interview question (P4.10); `ADMIN_EMAILS` value from the owner.
+**Next:** on the owner's go-ahead, P4.5 metrics + structured logs, then P4.3 resilience.
 
 ### 2026-12-02: Session 10 (Phase 3: P3.2–P3.11, exit criteria)
 **Done:** P3.2 memory (per-user pgvector recall, preferences with structured hints, stays remembered once per booking, "like my X trip" two-step retrieval with reasons, Preferences tab). P3.3 Policy Agent (demo policy, section chunks with heading paths, LLM rule extraction cached per version and validated by code, cited answers) + P3.4 policy-first ranking (airlines, cabin, nightly cap, advance days; never relaxed; notes on cards). P3.10 multi-intent (≤ 3, in order, each with its own approval) + follow-ups ("the second one", "make it Air India instead"). P3.5–P3.7 every agent behind A2A (a2a-sdk 1.4, JSON-RPC), discovery by skill from Agent Cards, scoped HS256 tokens (aud/scope/sub) checked before any work, typed errors, read-only retries. P3.8 Hotel Agent rebuilt on Google ADK 2.15.1 (`to_a2a`), asking back via a long-running tool (= `input-required`). P3.9 one trace across all 8 agents (traceparent over A2A, through the outbox, and across approve/pay runs via state). P3.11 Dockerfiles + compose `stack` profile with each agent in its own container. Also: `next build` fixed (home route per request).
