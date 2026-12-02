@@ -21,8 +21,8 @@ class Settings(BaseSettings):
     duffel_access_token: str = ""
     resend_api_key: str = ""
 
-    database_url: str = "postgresql://tripmate:tripmate@localhost:5433/tripmate"
-    redis_url: str = "redis://localhost:6380/0"
+    database_url: str = "postgresql://tripmate:tripmate@localhost:55432/tripmate"
+    redis_url: str = "redis://localhost:56379/0"
 
     llm_primary_model: str = "openai/gpt-oss-120b"
     llm_fallback_model: str = "gemini-3.5-flash-lite"
