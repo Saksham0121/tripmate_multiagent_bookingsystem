@@ -3,7 +3,7 @@
 > Updated at the **end of every coding session** (RULES.md #4).
 > Newest session log entry goes on top. Task IDs refer to [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md).
 
-**Current phase:** Phase 3 ✅ done; Phase 4 planned ([docs/plans/phase-4.md](docs/plans/phase-4.md)), development not started — waiting for the go-ahead
+**Current phase:** Phase 3 ✅ done; Phase 4 ([docs/plans/phase-4.md](docs/plans/phase-4.md)) go-ahead given, starting with P4.5
 **Mode:** demo (no real bookings, no real money)
 **Last updated:** 2026-12-02 (session 11)
 
@@ -11,7 +11,7 @@
 
 ## Resume here (read first in a new session)
 
-**Where we are:** Phases 1–3 done and on `main` (`7c84cbf`). Phase 4 is **planned only** ([docs/plans/phase-4.md](docs/plans/phase-4.md)) on branch `phase-4` (`97842f3`, not pushed). Do not start Phase 4 development until the owner says go; then begin with P4.5.
+**Where we are:** Phases 1–3 done and on `main` (`7c84cbf`). Phase 4 is **planned only** ([docs/plans/phase-4.md](docs/plans/phase-4.md)) on branch `phase-4` (`97842f3`, not pushed). **Owner gave the go-ahead for Phase 4 development on 2026-12-02**: begin with P4.5 (baseline at go-ahead: 233 offline tests passing, ruff clean).
 
 **Owner inputs still needed:** `ADMIN_EMAILS` (demo panel), the Part 4 text of the interview question (P4.10). Optional: Razorpay test keys; rotate keys pasted in chat earlier.
 
