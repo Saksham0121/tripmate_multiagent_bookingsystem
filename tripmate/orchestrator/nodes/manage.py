@@ -14,7 +14,6 @@ from datetime import date, datetime
 from langchain_core.messages import AIMessage
 from langgraph.graph import END
 from langgraph.types import Command, interrupt
-from psycopg_pool import AsyncConnectionPool
 
 from tripmate.agents.booking_agent import payments, sandbox
 from tripmate.agents.price_agent import pricing
@@ -37,15 +36,21 @@ def booking_line(b: BookingView) -> str:
             f"{b.status}{refund}")
 
 
-def make_trips(pool: AsyncConnectionPool):
+async def _bookings(agents, config) -> list[BookingView]:
+    out = await agents.call("list_bookings", user_id=_user(config))
+    return [BookingView.model_validate(b) for b in out["bookings"]]
+
+
+def make_trips(agents):
     async def trips(state, config) -> dict:
         ref = request_of(state).booking_ref
         if ref:
-            b = await sandbox.get_booking(pool, _user(config), ref.upper())
+            got = (await agents.call("get_booking", {"booking_ref": ref.upper()}, user_id=_user(config)))["booking"]
+            b = BookingView.model_validate(got) if got else None
             if b is None:
                 return done(state, f"I couldn't find booking {ref} in your trips.", "not_found")
             return done(state, "Your booking (DEMO):\n\n" + booking_line(b), "trips_shown")
-        rows = await sandbox.list_bookings(pool, _user(config))
+        rows = await _bookings(agents, config)
         if not rows:
             return done(state, "You have no bookings yet.", "trips_shown")
         return done(state, "Your bookings (DEMO):\n\n" + "\n".join(map(booking_line, rows)), "trips_shown")
@@ -102,10 +107,10 @@ def quote_for(target: dict, offer: dict) -> pricing.ChangeQuote:
                                 passengers_of(b))
 
 
-def make_find_booking(pool: AsyncConnectionPool):
+def make_find_booking(agents):
     async def find_booking(state, config) -> Command:
         req, today = request_of(state), date.today()
-        found = [b for b in await sandbox.list_bookings(pool, _user(config)) if matches(b, req, today)]
+        found = [b for b in await _bookings(agents, config) if matches(b, req, today)]
         if not found:
             return Command(goto=END, update=done(
                 state, "I couldn't find an upcoming confirmed booking that matches. Say \"show my trips\" to see "
@@ -122,7 +127,8 @@ def make_find_booking(pool: AsyncConnectionPool):
         update = {"target_booking": target.model_dump(mode="json")}
         if req.request_type == "cancel_booking":
             # Quote now, so the amount approved is the amount refunded.
-            refund = pricing.refund_quote(target, datetime.now())
+            refund = Money.model_validate((await agents.call("refund_quote", {
+                "booking": target.model_dump(mode="json"), "now": datetime.now().isoformat()}))["refund"])
             return Command(goto="cancel_booking", update={**update, "cancel_refund": refund.model_dump()})
         if target.kind == "hotel":
             return Command(goto=END, update={**update, **done(
@@ -148,7 +154,7 @@ def make_find_booking(pool: AsyncConnectionPool):
     return find_booking
 
 
-def make_cancel_booking(pool: AsyncConnectionPool):
+def make_cancel_booking(agents):
     async def cancel_booking(state, config) -> dict:
         b = BookingView.model_validate(state["target_booking"])
         refund = Money.model_validate(state["cancel_refund"])
@@ -161,12 +167,14 @@ def make_cancel_booking(pool: AsyncConnectionPool):
         if decision.get("action") != "approve":
             return done(state, f"Okay, {b.booking_ref} stays booked.", "cancelled")
         key = f"cancel:{b.booking_ref}"  # one cancellation and one refund per booking, whatever re-runs
-        await sandbox.cancel(pool, _user(config), b.booking_ref, refund, key)
+        await agents.call("cancel_booking", {"booking_ref": b.booking_ref, "refund": refund.model_dump(), "key": key},
+                          user_id=_user(config))
         if not refund.amount_minor:
             return done(state, f"Cancelled **{b.booking_ref}** ({b.title}). No refund is due under the fare rules.",
                         "booking_cancelled")
         try:
-            await payments.refund_from(pool, b.payment_keys, refund, key)
+            await agents.call("refund_from", {"booking_keys": b.payment_keys, "amount": refund.model_dump(),
+                                              "key": key}, user_id=_user(config))
         except payments.PaymentError as e:
             return done(state, f"Cancelled **{b.booking_ref}**, but the refund of {refund.display()} couldn't be "
                                f"sent automatically ({e}). Support will follow up (DEMO).", "booking_cancelled")
@@ -175,26 +183,29 @@ def make_cancel_booking(pool: AsyncConnectionPool):
     return cancel_booking
 
 
-async def apply_change(pool: AsyncConnectionPool, state, config) -> dict:
+async def apply_change(agents, state, config) -> dict:
     """Book step of a change: new flight replaces the old one, then any refund due. Called by `book`."""
     old = BookingView.model_validate(state["target_booking"])
     new = FlightOffer.model_validate(state["selected"]["leg1"])
     quote, key = quote_for(state["target_booking"], state["selected"]["leg1"]), state["booking_key"]
     paid = bool(quote.to_pay.amount_minor)
     try:
-        view = await sandbox.change(pool, _user(config), old.booking_ref, new, f"{key}:leg1",
-                                    pricing.offer_price(new, passengers_of(old)),
-                                    payment_keys=old.payment_keys + ([key] if paid else []))
+        view = BookingView.model_validate((await agents.call("change_booking", {
+            "booking_ref": old.booking_ref, "offer": new.model_dump(mode="json"), "key": f"{key}:leg1",
+            "amount": pricing.offer_price(new, passengers_of(old)).model_dump(),
+            "payment_keys": old.payment_keys + ([key] if paid else [])}, user_id=_user(config)))["booking"])
     except (sandbox.ProviderError, sandbox.BookingNotFound) as e:
         back = ""
         if paid:  # the change fee was charged for nothing: return it
-            await payments.refund(pool, key, quote.to_pay, f"{key}:refund:leg1")
+            await agents.call("refund", {"booking_key": key, "amount": quote.to_pay.model_dump(),
+                                         "key": f"{key}:refund:leg1"}, user_id=_user(config))
             back = f" {quote.to_pay.display()} has been refunded."
         return done(state, f"I couldn't change {old.booking_ref} ({e}); it is still booked as before.{back}",
                     "change_failed")
     money = f"You paid {quote.to_pay.display()}." if paid else "Nothing to pay."
     if quote.to_refund.amount_minor:
-        await payments.refund_from(pool, old.payment_keys, quote.to_refund, f"{key}:change_refund")
+        await agents.call("refund_from", {"booking_keys": old.payment_keys, "amount": quote.to_refund.model_dump(),
+                                          "key": f"{key}:change_refund"}, user_id=_user(config))
         money = f"{quote.to_refund.display()} has been refunded."
     text = (f"Changed (DEMO): **{old.booking_ref}** → **{view.booking_ref}** · {view.title} · "
             f"{view.starts_on:%a %d %b}. Fare difference {quote.fare_difference.display()}, change fee "

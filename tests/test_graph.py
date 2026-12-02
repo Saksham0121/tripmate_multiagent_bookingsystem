@@ -194,11 +194,9 @@ async def test_search_failure_is_graceful(fakes, monkeypatch):
     assert out["status"] == "search_failed"
 
 
-async def test_out_of_scope_and_unsupported(fakes):
+async def test_out_of_scope(fakes):
     fakes["set_request"](TripRequest(request_type="out_of_scope"))
     assert (await start(graph(), cfg()))["status"] == "out_of_scope"
-    fakes["set_request"](TripRequest(request_type="policy_question"))
-    assert (await start(graph(), cfg()))["status"] == "unsupported"
 
 
 # --- multi-item ---
@@ -464,8 +462,9 @@ async def test_saga_with_real_gateway_refunds_exactly_once(fakes, pool, monkeypa
     out = await run(g, Command(resume={"action": "cancel_all"}), c)
     assert out["status"] == "refunded"
 
+    from tripmate.orchestrator.agents import directory
     from tripmate.orchestrator.nodes.book import make_compensate  # re-run compensation (crash/retry)
-    await make_compensate(pool)((await g.aget_state(c)).values, {"configurable": {**c["configurable"],
+    await make_compensate(directory(pool))((await g.aget_state(c)).values, {"configurable": {**c["configurable"],
                                                                                 "user_id": "demo-user"}})
     flight_ref = pf["booked"][0]["booking_ref"]
     assert (await sandbox.get_booking(pool, "demo-user", flight_ref)).status == "CANCELLED"

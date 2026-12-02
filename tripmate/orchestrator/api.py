@@ -18,9 +18,8 @@ from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from pydantic import BaseModel
 
 from tripmate.agents.booking_agent import payments, sandbox, sandbox_pay
-from tripmate.agents.notification_agent import notifier
-from tripmate.agents.preference_agent import memory
 from tripmate.orchestrator import events
+from tripmate.orchestrator.agents import directory
 from tripmate.orchestrator.graph import build_graph
 from tripmate.shared.auth import UserContext, verify_internal
 from tripmate.shared.config import UnsafeConfigError, assert_safe_mode, get_settings
@@ -33,6 +32,8 @@ settings = get_settings()
 assert_safe_mode(settings)  # refuse to start with live keys in demo mode (RULES.md #6)
 if len(settings.internal_api_token) < 32:
     raise UnsafeConfigError("INTERNAL_API_TOKEN must be set (32+ chars)")
+if len(settings.agent_jwt_secret) < 32:
+    raise UnsafeConfigError("AGENT_JWT_SECRET must be set (32+ chars)")
 state: dict = {}
 CurrentUser = Annotated[UserContext, Depends(verify_internal)]
 
@@ -43,8 +44,9 @@ async def lifespan(app: FastAPI):
     pool = await open_pool()
     checkpointer = AsyncPostgresSaver(pool)
     await checkpointer.setup()
-    graph = build_graph(checkpointer, pool)
-    state.update(pool=pool, graph=graph, agent=TracedLangGraphAgent(
+    agents = directory(pool)
+    graph = build_graph(checkpointer, pool, agents)
+    state.update(pool=pool, graph=graph, agents=agents, agent=TracedLangGraphAgent(
         name="tripmate",
         description="Searches and books flights and hotels (demo mode: no real tickets or payments).",
         graph=graph,
@@ -92,29 +94,29 @@ async def run_agent(input_data: RunAgentInput, request: Request, user: CurrentUs
 @app.get("/trips")
 async def trips(user: CurrentUser) -> list[dict]:
     """My Trips: the caller's own bookings, newest first (RULES.md #18)."""
-    return [b.model_dump(mode="json") for b in await sandbox.list_bookings(state["pool"], user.user_id)]
+    return (await state["agents"].call("list_bookings", user_id=user.user_id))["bookings"]
 
 
 @app.get("/notifications")
 async def notifications(user: CurrentUser) -> dict:
-    return await notifier.list_notifications(state["pool"], user.user_id)
+    return await state["agents"].call("list_notifications", user_id=user.user_id)
 
 
 @app.post("/notifications/read")
 async def notifications_read(user: CurrentUser) -> dict:
-    await notifier.mark_read(state["pool"], user.user_id)
+    await state["agents"].call("mark_notifications_read", user_id=user.user_id)
     return {"ok": True}
 
 
 @app.get("/memories")
 async def memories(user: CurrentUser) -> list[dict]:
     """What TripMate remembers about the caller (Preferences tab). Own rows only (RULES.md #18)."""
-    return [m.model_dump(mode="json") for m in await memory.list_memories(state["pool"], user.user_id)]
+    return (await state["agents"].call("list_memories", user_id=user.user_id))["memories"]
 
 
 @app.delete("/memories/{memory_id}")
 async def forget(memory_id: int, user: CurrentUser) -> dict:
-    if not await memory.delete_memory(state["pool"], user.user_id, memory_id):
+    if not (await state["agents"].call("delete_memory", {"id": memory_id}, user_id=user.user_id))["deleted"]:
         raise HTTPException(404, "not found")
     return {"ok": True}
 

@@ -46,3 +46,9 @@ class TracedLangGraphAgent(LangGraphAgent):
         with propagate_attributes(session_id=input.thread_id, user_id=user_id, trace_name="tripmate"):
             async for event in super().run(input):
                 yield event
+
+
+def inject_trace_headers(headers: dict) -> None:
+    """W3C `traceparent` of the current span, so the called agent continues the same trace (no-op without one)."""
+    from opentelemetry.propagate import inject
+    inject(headers)

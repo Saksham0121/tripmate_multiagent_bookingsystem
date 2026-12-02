@@ -10,10 +10,8 @@ import logging
 
 from langgraph.graph import END
 from langgraph.types import Command, interrupt
-from psycopg_pool import AsyncConnectionPool
 
-from tripmate.agents.booking_agent import payments, sandbox
-from tripmate.agents.preference_agent import memory
+from tripmate.agents.booking_agent import sandbox
 from tripmate.agents.price_agent.pricing import ZERO, offer_price
 from tripmate.orchestrator.nodes import intake
 from tripmate.orchestrator.nodes.common import done, item_label, offer_line, offer_of, request_of
@@ -41,35 +39,43 @@ def _sum(amounts: list[Money]) -> Money:
     return total
 
 
-async def _remember_stay(pool, state: TripState, user_id: str, item_id: str, ref: str) -> None:
-    """Trip summary for "like my X trip" later. Best effort: memory must never fail a booking."""
+async def _remember_stay(agents, state: TripState, user_id: str, item_id: str, ref: str) -> None:
+    """Trip summary for "like my X trip" later (Preference Agent). Best effort: never fails a booking."""
     item = next(i for i in request_of(state).items if i.item_id == item_id)
     offer = offer_of(state["selected"][item_id])
-    if pool is None or not isinstance(item, HotelItem) or not isinstance(offer, HotelOffer):
+    if not isinstance(item, HotelItem) or not isinstance(offer, HotelOffer):
         return
     try:
-        await memory.save_hotel_stay(pool, user_id, ref, offer, item.near)
+        await agents.call("save_hotel_stay", {"booking_ref": ref, "offer": offer.model_dump(mode="json"),
+                                              "near": item.near}, user_id=user_id)
     except EmbeddingError:
         log.warning("stay %s not remembered (embeddings unavailable)", ref)
 
 
-def make_book(pool: AsyncConnectionPool):
+def user_of(config) -> str:
+    return config["configurable"].get("user_id", "demo-user")
+
+
+def make_book(agents, remember: bool = True):
     async def book(state: TripState, config) -> dict | Command:
         if request_of(state).request_type == "modify_booking":
-            return await apply_change(pool, state, config)
-        user_id = config["configurable"].get("user_id", "demo-user")
+            return await apply_change(agents, state, config)
+        user_id = user_of(config)
         refs = dict(state.get("booking_refs") or {})
         for item_id in booking_order(state):
             if item_id in refs:
                 continue  # already booked before a crash/resume
             try:
-                refs[item_id] = await sandbox.confirm(pool, offer_of(state["selected"][item_id]), user_id,
-                                                      f"{state['booking_key']}:{item_id}", _amount(state, item_id),
-                                                      payment_keys=[state["booking_key"]])
+                out = await agents.call("book_item", {
+                    "offer": state["selected"][item_id], "key": f"{state['booking_key']}:{item_id}",
+                    "amount": _amount(state, item_id).model_dump(), "payment_keys": [state["booking_key"]]},
+                    user_id=user_id)
+                refs[item_id] = out["booking_ref"]
             except sandbox.ProviderError as e:
                 return Command(goto="partial_failure",
                                update={"booking_refs": refs, "failed_item": {"item_id": item_id, "reason": str(e)}})
-            await _remember_stay(pool, state, user_id, item_id, refs[item_id])
+            if remember:
+                await _remember_stay(agents, state, user_id, item_id, refs[item_id])
         lines = [f"- **{refs[i]}** · {offer_line(offer_of(state['selected'][i]))}" for i in booking_order(state)]
         text = "Booked (DEMO, no real ticket or payment):\n\n" + "\n".join(lines)
         update = {**done(state, text, "booked"), "booking_refs": refs}
@@ -102,20 +108,22 @@ async def partial_failure(state: TripState) -> Command:
     return Command(goto="compensate", update={"compensation": action})
 
 
-def make_compensate(pool: AsyncConnectionPool):
+def make_compensate(agents):
     async def compensate(state: TripState, config) -> dict:
-        user_id = config["configurable"].get("user_id", "demo-user")
+        user_id = user_of(config)
         key, refs = state["booking_key"], dict(state.get("booking_refs") or {})
         cancel_all = state.get("compensation") == "cancel_all"
         done_steps = []
         if cancel_all:
             for item_id, ref in refs.items():
                 # The provider failure is ours, so the traveller gets the full price back (no fare-rule fee).
-                await sandbox.cancel(pool, user_id, ref, _amount(state, item_id), f"{key}:cancel:{item_id}")
+                await agents.call("cancel_booking", {"booking_ref": ref, "refund": _amount(state, item_id).model_dump(),
+                                                     "key": f"{key}:cancel:{item_id}"}, user_id=user_id)
                 done_steps.append(f"cancelled {ref}")
         to_refund = booking_order(state) if cancel_all else [i for i in booking_order(state) if i not in refs]
         for item_id in to_refund:
-            await payments.refund(pool, key, _amount(state, item_id), f"{key}:refund:{item_id}")
+            await agents.call("refund", {"booking_key": key, "amount": _amount(state, item_id).model_dump(),
+                                         "key": f"{key}:refund:{item_id}"}, user_id=user_id)
             done_steps.append(f"refunded {item_id}")
         refunded = _sum([_amount(state, i) for i in to_refund])
         items = {i.item_id: i for i in request_of(state).items}

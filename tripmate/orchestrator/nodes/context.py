@@ -8,10 +8,8 @@ import logging
 from langchain_core.messages import AIMessage
 from langgraph.graph import END
 from langgraph.types import Command
-from psycopg_pool import AsyncConnectionPool
 
 from tripmate.agents.policy_agent import policy
-from tripmate.agents.preference_agent import memory
 from tripmate.orchestrator.nodes import search
 from tripmate.orchestrator.nodes.common import done, item_label, request_of
 from tripmate.orchestrator.ranking import apply_policy_cabin
@@ -23,14 +21,15 @@ from tripmate.shared.schemas import FlightItem, HotelItem
 log = logging.getLogger(__name__)
 
 
-def make_context(pool: AsyncConnectionPool | None):
+def make_context(agents, enabled: bool = True):
+    """`enabled=False` (graph built without a database) skips policy and memory, as before Phase 3."""
     async def context(state: TripState, config) -> Command:
         req, user_id = request_of(state), config["configurable"].get("user_id", "demo-user")
         ctx: dict = {"hints": {}, "like": {}, "policy": None, "notes": []}
         update: dict = {}
-        if pool is not None:
+        if enabled:
             try:  # company policy first: it outranks everything (RULES.md #16); fail closed if it can't be read
-                rules = await policy.get_rules(pool)
+                rules = policy.PolicyRules.model_validate(await agents.call("get_rules"))
             except LLMUnavailableError:
                 return Command(goto=END, update=done(
                     state, "I can't check the travel policy right now, so I won't search yet. Please try again in a "
@@ -48,17 +47,17 @@ def make_context(pool: AsyncConnectionPool | None):
                 update["request"] = req.model_dump(mode="json")
             try:
                 query = f"{req.request_type}: " + "; ".join(item_label(i) for i in req.items)
-                ctx["hints"] = memory.merge_hints(await memory.recall(pool, user_id, query)).model_dump()
+                ctx["hints"] = await agents.call("recall_hints", {"query": query}, user_id=user_id)
             except EmbeddingError:  # memory is a nice-to-have: search still works without it
                 log.warning("preferences unavailable for this request")
             for item in req.items:
                 if not (isinstance(item, HotelItem) and item.like_trip):
                     continue
-                ref = await memory.find_reference(pool, user_id, item.like_trip)
+                ref = (await agents.call("find_reference", {"text": item.like_trip}, user_id=user_id))["memory"]
                 if ref is None:  # never guess which stay the user meant
                     return Command(goto=END, update={**update, "context": ctx, "status": "needs_info", "messages": [AIMessage(
                         f"I couldn't find your {item.like_trip} in your past stays. Which hotel was it, or should I "
                         "search without it?")]})
-                ctx["like"][item.item_id] = ref.model_dump(mode="json")
+                ctx["like"][item.item_id] = ref
         return Command(goto=search.plan_search({**state, **update, "context": ctx}), update={**update, "context": ctx})
     return context

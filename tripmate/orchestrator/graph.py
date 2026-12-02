@@ -12,6 +12,7 @@ Every finished reply -> next_request -> router while a multi-intent message has 
 from langgraph.graph import END, START, StateGraph
 from psycopg_pool import AsyncConnectionPool
 
+from tripmate.orchestrator.agents import directory
 from tripmate.orchestrator.nodes import approve, context, info, intake, manage, search
 from tripmate.orchestrator.nodes.book import make_book, make_compensate, partial_failure
 from tripmate.orchestrator.nodes.pay import make_payment
@@ -22,29 +23,32 @@ def _after_router(state: TripState):
     return intake.after_route(state)
 
 
-def build_graph(checkpointer, pool: AsyncConnectionPool):
+def build_graph(checkpointer, pool: AsyncConnectionPool | None, agents=None):
+    """Every agent is reached over A2A through `agents` (an AgentDirectory). Without a database (pool=None, unit tests)
+    the context step skips policy and memory, as before Phase 3."""
+    agents = agents or directory(pool)
     g = StateGraph(TripState)
     g.add_node("router", intake.route)
     g.add_node("clarify", intake.clarify)
     g.add_node("unsupported", intake.unsupported)
-    g.add_node("context", context.make_context(pool), destinations=("search_item", END))
-    g.add_node("remember", info.make_remember(pool))
-    g.add_node("policy_answer", info.make_policy_answer(pool))
-    g.add_node("search_item", search.search_item)
-    g.add_node("rank", search.make_rank(pool))
+    g.add_node("context", context.make_context(agents, enabled=pool is not None), destinations=("search_item", END))
+    g.add_node("remember", info.make_remember(agents))
+    g.add_node("policy_answer", info.make_policy_answer(agents))
+    g.add_node("search_item", search.make_search_item(agents))
+    g.add_node("rank", search.make_rank(agents))
     g.add_node("relax", search.relax)
     g.add_node("no_results", search.no_results)
     g.add_node("show_results", search.show_results)
     g.add_node("approval", approve.approval, destinations=("reprice", "approval", END))
-    g.add_node("reprice", approve.reprice, destinations=("payment", "approval"))
-    g.add_node("payment", make_payment(pool), destinations=("book", "payment", END))
-    g.add_node("book", make_book(pool), destinations=("partial_failure", "next_request", END))
+    g.add_node("reprice", approve.make_reprice(agents), destinations=("payment", "approval"))
+    g.add_node("payment", make_payment(agents), destinations=("book", "payment", END))
+    g.add_node("book", make_book(agents, remember=pool is not None), destinations=("partial_failure", "next_request", END))
     g.add_node("next_request", intake.next_request)
     g.add_node("partial_failure", partial_failure, destinations=("compensate",))
-    g.add_node("compensate", make_compensate(pool))
-    g.add_node("trips", manage.make_trips(pool))
-    g.add_node("find_booking", manage.make_find_booking(pool), destinations=("cancel_booking", "context", END))
-    g.add_node("cancel_booking", manage.make_cancel_booking(pool))
+    g.add_node("compensate", make_compensate(agents))
+    g.add_node("trips", manage.make_trips(agents))
+    g.add_node("find_booking", manage.make_find_booking(agents), destinations=("cancel_booking", "context", END))
+    g.add_node("cancel_booking", manage.make_cancel_booking(agents))
 
     g.add_edge(START, "router")
     g.add_conditional_edges("router", _after_router, {n: n for n in (

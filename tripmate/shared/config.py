@@ -33,6 +33,8 @@ class Settings(BaseSettings):
     sandbox_pay_key_secret: str = "test-sandbox-key-secret"
     payment_webhook_secret: str = "test-webhook-secret"
     tripmate_public_api_url: str = "http://localhost:8765"
+    agent_jwt_secret: str = ""  # signs agent-to-agent tokens (HS256); 32+ chars
+    agent_card_urls: str = ""   # comma-separated agent base URLs; empty = run every agent in-process (tests/dev)
     run_event_worker: bool = True  # outbox relay + notification consumer inside the API process (off in tests)
 
     langfuse_public_key: str = ""

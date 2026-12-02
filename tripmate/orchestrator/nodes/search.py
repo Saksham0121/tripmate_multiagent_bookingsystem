@@ -2,10 +2,7 @@
 
 from langgraph.types import Send
 
-from tripmate.agents.flight_agent import serpapi as flight_agent
-from tripmate.agents.hotel_agent import serpapi_hotels as hotel_agent
 from tripmate.agents.policy_agent import policy
-from tripmate.agents.preference_agent import memory
 from tripmate.agents.price_agent import pricing
 from tripmate.orchestrator.nodes.common import (
     ITEM,
@@ -39,28 +36,31 @@ def plan_search(state: TripState) -> list[Send]:
     return [Send("search_item", {"item": i.model_dump(mode="json")}) for i in search_items(request_of(state))]
 
 
-async def search_item(payload: dict) -> dict:
-    item = ITEM.validate_python(payload["item"])
-    kind = "flight" if isinstance(item, FlightItem) else "hotel"
-    try:
-        offers = await (flight_agent.search_flights(item) if kind == "flight" else hotel_agent.search_hotels(item))
-        result = {"item_id": item.item_id, "kind": kind, "offers": [o.model_dump(mode="json") for o in offers]}
-    except SearchError as e:
-        result = {"item_id": item.item_id, "kind": kind, "error": str(e)}
-    return {"search_results": [result]}
+def make_search_item(agents):
+    async def search_item(payload: dict) -> dict:
+        """One parallel branch: the Flight or Hotel Agent, found by skill id in the Agent Cards."""
+        item = ITEM.validate_python(payload["item"])
+        kind = "flight" if isinstance(item, FlightItem) else "hotel"
+        try:
+            out = await agents.call(f"search_{kind}s", {"item": item.model_dump(mode="json")})
+            result = {"item_id": item.item_id, "kind": kind, "offers": out["offers"]}
+        except SearchError as e:
+            result = {"item_id": item.item_id, "kind": kind, "error": str(e)}
+        return {"search_results": [result]}
+    return search_item
 
 
 def _latest(state: TripState) -> dict[str, dict]:
     return {r["item_id"]: r for r in state.get("search_results", [])}
 
 
-def make_rank(pool):
-    async def rank(state: TripState) -> dict:
-        return await rank_items(state, pool)
+def make_rank(agents):
+    async def rank(state: TripState, config) -> dict:
+        return await rank_items(state, agents, config["configurable"].get("user_id", "demo-user"))
     return rank
 
 
-async def rank_items(state: TripState, pool=None) -> dict:
+async def rank_items(state: TripState, agents, user_id: str) -> dict:
     req = request_of(state)
     items, results = search_items(req), _latest(state)
     ctx = state.get("context") or {}
@@ -93,12 +93,16 @@ async def rank_items(state: TripState, pool=None) -> dict:
             radius = state.get("radius_km", {}).get(item.item_id, RADII_KM[0])
             best = prefer_hotels(rank_hotels(filter_hotels(offers, item, radius_km=radius), req.sort_by), hints, item)
             ref = (ctx.get("like") or {}).get(item.item_id)
-            if ref and pool is not None:  # "like my Goa trip": reference attributes + similarity (COMPONENTS §2)
-                pairs = await memory.rank_like(pool, best, memory.Memory.model_validate(ref))
-                best = [h for h, _ in pairs]
-                reasons.update({h.offer_id: r for h, r in pairs})
+            if ref:  # "like my Goa trip": reference attributes + similarity (Preference Agent, COMPONENTS §2)
+                out = await agents.call("rank_like", {"offers": [h.model_dump(mode="json") for h in best],
+                                                      "reference": ref}, user_id=user_id)
+                best = [offer_of(p["offer"]) for p in out["ranked"]]
+                reasons.update({p["offer"]["offer_id"]: p["reason"] for p in out["ranked"]})
         ranked[item.item_id] = best
-    report = pricing.check_budgets(items, ranked, req.total_budget, req.passengers)
+    report = pricing.BudgetReport.model_validate(await agents.call("check_budgets", {  # Price Agent
+        "items": [i.model_dump(mode="json") for i in items],
+        "ranked": {k: [o.model_dump(mode="json") for o in v] for k, v in ranked.items()},
+        "total_budget": req.total_budget.model_dump() if req.total_budget else None, "passengers": req.passengers}))
     def dump(o):
         d = o.model_dump(mode="json")
         return {**d, "reason": reasons[o.offer_id]} if o.offer_id in reasons else d

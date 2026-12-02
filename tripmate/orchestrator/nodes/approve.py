@@ -6,11 +6,11 @@ from langchain_core.messages import AIMessage
 from langgraph.graph import END
 from langgraph.types import Command, interrupt
 
-from tripmate.agents.booking_agent import sandbox
 from tripmate.agents.price_agent import pricing
 from tripmate.orchestrator.nodes.common import MAX_OPTIONS, item_label, offer_of, request_of
 from tripmate.orchestrator.nodes.manage import quote_for
 from tripmate.orchestrator.state import TripState
+from tripmate.shared.schemas import Money
 
 
 def _options(state: TripState, item_id: str) -> list[dict]:
@@ -79,19 +79,25 @@ async def approval(state: TripState, config) -> Command:
                                            "status": "awaiting_approval"})
 
 
-async def reprice(state: TripState) -> Command:
-    passengers = request_of(state).passengers
-    ranked, changed = {k: list(v) for k, v in state["ranked"].items()}, []
-    for item_id, d in state["selected"].items():
-        offer = offer_of(d)
-        seen, now = pricing.offer_price(offer, 1), await sandbox.reprice(offer)
-        if now.amount_minor > seen.amount_minor:
-            field = "price" if "flight_numbers" in d else "total"
-            ranked[item_id] = [dict(o, **{field: now.model_dump()}) if o["offer_id"] == d["offer_id"] else o
-                               for o in ranked[item_id]]
-            changed.append(f"{item_id} is now {pricing.offer_price(offer_of(dict(d, **{field: now.model_dump()})), passengers).display()}")
-    if changed:
-        return Command(goto="approval", update={
-            "ranked": ranked, "selected": {},
-            "approval_error": "Prices changed: " + "; ".join(changed) + ". Please confirm again."})
-    return Command(goto="payment")
+def make_reprice(agents):
+    async def reprice(state: TripState) -> Command:
+        """Re-check every selected price with the Flight/Hotel Agent right before payment (RULES.md #8)."""
+        passengers = request_of(state).passengers
+        ranked, changed = {k: list(v) for k, v in state["ranked"].items()}, []
+        for item_id, d in state["selected"].items():
+            offer = offer_of(d)
+            skill = "reprice_flight" if "flight_numbers" in d else "reprice_hotel"
+            seen = pricing.offer_price(offer, 1)
+            now = Money.model_validate((await agents.call(skill, {"offer": d}))["price"])
+            if now.amount_minor > seen.amount_minor:
+                field = "price" if "flight_numbers" in d else "total"
+                ranked[item_id] = [dict(o, **{field: now.model_dump()}) if o["offer_id"] == d["offer_id"] else o
+                                   for o in ranked[item_id]]
+                changed.append(f"{item_id} is now "
+                               f"{pricing.offer_price(offer_of(dict(d, **{field: now.model_dump()})), passengers).display()}")
+        if changed:
+            return Command(goto="approval", update={
+                "ranked": ranked, "selected": {},
+                "approval_error": "Prices changed: " + "; ".join(changed) + ". Please confirm again."})
+        return Command(goto="payment")
+    return reprice
