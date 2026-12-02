@@ -3,14 +3,14 @@
 import logging
 from contextlib import asynccontextmanager
 
-from ag_ui_langgraph import LangGraphAgent, add_langgraph_fastapi_endpoint
+from ag_ui_langgraph import add_langgraph_fastapi_endpoint
 from fastapi import FastAPI
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 
 from tripmate.orchestrator.graph import build_graph
 from tripmate.shared.config import assert_safe_mode, get_settings
 from tripmate.shared.db import open_pool
-from tripmate.shared.tracing import tracing_callbacks
+from tripmate.shared.tracing import TracedLangGraphAgent, init_tracing
 
 logging.basicConfig(level=logging.INFO)
 
@@ -28,13 +28,13 @@ async def lifespan(app: FastAPI):
     state["pool"] = pool
     add_langgraph_fastapi_endpoint(
         app,
-        LangGraphAgent(
+        TracedLangGraphAgent(
             name="tripmate",
             description="Searches and books flights (demo mode: no real tickets or payments).",
             graph=build_graph(checkpointer, pool),
             # shortcut: single demo user until Auth.js lands in P2.1
             config={"recursion_limit": 25, "configurable": {"user_id": "demo-user"},
-                    "callbacks": tracing_callbacks()},
+                    "callbacks": init_tracing()},
             emit_raw_events=False,
             emit_interrupt_outcome=True,  # standard AG-UI interrupts for the CopilotKit v2 client
             enable_legacy_on_interrupt_event=False,

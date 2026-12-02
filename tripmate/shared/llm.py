@@ -7,10 +7,10 @@ import logging
 from collections.abc import Awaitable, Callable
 from functools import cache
 
-from openai import AsyncOpenAI
 from pydantic import BaseModel
 
 from tripmate.shared.config import get_settings
+from tripmate.shared.tracing import openai_client_cls
 
 log = logging.getLogger(__name__)
 
@@ -23,9 +23,9 @@ class LLMUnavailableError(RuntimeError):
 
 
 @cache
-def _client(base_url: str, api_key: str) -> AsyncOpenAI:
+def _client(base_url: str, api_key: str):
     # SDK retries 429/5xx with exponential backoff and honours Retry-After
-    return AsyncOpenAI(base_url=base_url, api_key=api_key, max_retries=2, timeout=60)
+    return openai_client_cls()(base_url=base_url, api_key=api_key, max_retries=2, timeout=60)
 
 
 def _caller(base_url: str, api_key: str) -> Callable[..., Awaitable[BaseModel]]:

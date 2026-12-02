@@ -3,7 +3,7 @@
 > Updated at the **end of every coding session** (RULES.md #4).
 > Newest session log entry goes on top. Task IDs refer to [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md).
 
-**Current phase:** Phase 1 — 🔨 12/13 tasks done, 6/7 exit criteria met (only Langfuse tracing left)
+**Current phase:** Phase 1 ✅ complete (13/13 tasks, 7/7 exit criteria) → **next: Phase 2** (write `docs/plans/phase-2.md` first)
 **Mode:** demo (no real bookings, no real money)
 **Last updated:** 2026-12-02 (session 1)
 
@@ -14,7 +14,7 @@
 | Phase | Status | Tasks done | Exit criteria met | Detailed plan |
 |---|---|---|---|---|
 | 0. Design | ✅ Done | — | — | ARCHITECTURE.md, COMPONENTS.md |
-| 1. Foundation + flight booking slice | 🔨 In progress | 12 / 13 | 6 / 7 | [docs/plans/phase-1.md](docs/plans/phase-1.md) |
+| 1. Foundation + flight booking slice | ✅ Done | 13 / 13 | 7 / 7 | [docs/plans/phase-1.md](docs/plans/phase-1.md) |
 | 2. Full booking engine | ⏳ Not started | 0 / 11 | 0 / 6 | — |
 | 3. Memory, policy and A2A | ⏳ Not started | 0 / 11 | 0 / 6 | — |
 | 4. Hardening and interview demo | ⏳ Not started | 0 / 10 | 0 / 5 | — |
@@ -38,7 +38,7 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 - [x] P1.10 Sandbox Provider (flights)
 - [x] P1.11 Backend API (AG-UI)
 - [x] P1.12 Web UI v1
-- [ ] P1.13 Tracing v1 (Langfuse) — code hook done (`tripmate/shared/tracing.py`, no-op without keys); **no Langfuse instance yet**, so not verified
+- [x] P1.13 Tracing v1 (Langfuse Cloud, EU)
 
 ### Phase 2: Full booking engine
 - [ ] P2.1 User auth (Auth.js)
@@ -96,6 +96,8 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 | 2026-12-02 | Idempotency key fixed at approval time (`sha256(thread:turn_start:offer_id)`) and stored in state as `booking_key` | Any retry/resume of the book step reuses it |
 | 2026-12-02 | Clarifying questions are normal chat replies (not interrupts); the router re-reads all user messages of the current request | Simpler UI; the answer naturally joins the earlier context |
 | 2026-12-02 | Next.js 16 page renders the CopilotKit app client-only (`useSyncExternalStore` guard) | CopilotKit creates random ids during render, which Next 16 refuses to prerender |
+| 2026-12-02 | Langfuse Cloud (EU, free tier) now; self-hosted Langfuse is the production story for P4.5 | Zero setup and no extra containers for a demo with test data only; switching is a `.env` change |
+| 2026-12-02 | One Langfuse **session** per chat thread (`propagate_attributes(session_id=thread_id)` in `TracedLangGraphAgent`); LLM calls via Langfuse's traced OpenAI client, only when tracing is initialised | The run before the approval pause and the run after it are separate traces; the session joins them. Tests never send traces |
 | 2026-12-02 | CopilotKit runtime telemetry disabled (`COPILOTKIT_TELEMETRY_DISABLED=true` in `web/.env.local`) | Privacy; nothing leaves the machine unasked |
 
 ## Blockers / open questions
@@ -106,7 +108,8 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 - [x] **SerpApi key works** (2026-12-02): real BOM→DEL 15 Dec flights (58 options) and DEL-airport hotels (20) saved as fixtures in `tests/fixtures/serpapi/` (API key stripped). 2 of 250 monthly searches used. Note: the cheapest non-stop morning IndiGo flight in that data is ₹6,584, **above the ₹6,000 budget**, so the real example exercises the over-budget path.
 - Serper.dev key: web search only (no flights/hotels endpoints). Not used.
 - [x] Docker running; `uv` 0.13 installed via Homebrew; Python 3.13.5.
-- [ ] **Langfuse (P1.13)**: choose self-hosted (adds ~5 containers: web, worker, ClickHouse, MinIO, its own Postgres) or Langfuse Cloud free tier (needs the owner's account + keys). Then set `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` / `LANGFUSE_HOST` in `.env`.
+- [x] Langfuse: Cloud free tier, EU region (`https://cloud.langfuse.com`), keys in `.env`. Rotate the secret key later (pasted into chat).
+- Note: Langfuse Cloud removed the v1 `GET /api/public/traces` endpoint on 2026-11-16; read traces with `GET /api/public/v2/observations` (group rows by `traceId`).
 - [ ] DB tests write into the dev database (rows with user `u1`/`demo-user`). Shortcut; move tests to a separate `tripmate_test` database in Phase 2.
 - 3 of 250 SerpApi searches used this month (2 fixtures + 1 live UI run; later runs hit the Redis cache).
 - Keys are stored only in `.env` (permissions 600, git-ignored). Rotate them later since they were pasted into chat.
@@ -130,6 +133,7 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 **Decisions:** 8 new rows in the Decisions table.
 **Blockers:** Langfuse hosting choice.
 **Next:** decide Langfuse option → finish P1.13 → close Phase 1 → write `docs/plans/phase-2.md`.
+**Update (same day):** P1.13 done with Langfuse Cloud (EU). Verified: trip `DEMO-K4BMXJ` = 2 traces (before/after approval) in one session = the chat thread id, user `demo-user`, env `demo`; router LLM call recorded as a generation (973 input / 101 output / 351 reasoning tokens); nodes router → search → rank → approval → reprice → book visible. Exit criterion 7 ✅ → **Phase 1 complete.** Tests: 52 passed, ruff clean.
 
 <!-- Template, copy for each session, newest on top:
 ### YYYY-MM-DD: Session N (Phase X)
