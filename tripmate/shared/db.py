@@ -39,6 +39,62 @@ CREATE TABLE IF NOT EXISTS outbox (
     published_at timestamptz
 );
 CREATE INDEX IF NOT EXISTS outbox_unpublished_idx ON outbox (id) WHERE published_at IS NULL;
+
+-- TripMate's own payment ledger (merchant side).
+CREATE TABLE IF NOT EXISTS payments (
+    id             bigserial PRIMARY KEY,
+    order_id       text NOT NULL UNIQUE,
+    receipt        text NOT NULL UNIQUE,
+    booking_key    text NOT NULL,
+    user_id        text NOT NULL,
+    provider       text NOT NULL,
+    amount_minor   bigint NOT NULL,
+    currency       text NOT NULL,
+    status         text NOT NULL CHECK (status IN ('CREATED', 'CAPTURED', 'FAILED')),
+    payment_id     text,
+    refunded_minor bigint NOT NULL DEFAULT 0,
+    created_at     timestamptz NOT NULL DEFAULT now(),
+    updated_at     timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS refunds (
+    idempotency_key text PRIMARY KEY,
+    payment_id      text NOT NULL,
+    refund_id       text NOT NULL,
+    amount_minor    bigint NOT NULL,
+    created_at      timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS webhook_events (
+    event_id    text PRIMARY KEY,
+    type        text NOT NULL,
+    received_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Simulated payment gateway's own tables (stand-in for Razorpay's servers; demo mode only).
+CREATE TABLE IF NOT EXISTS gw_orders (
+    order_id     text PRIMARY KEY,
+    receipt      text NOT NULL UNIQUE,
+    amount_minor bigint NOT NULL,
+    currency     text NOT NULL,
+    status       text NOT NULL,
+    created_at   timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS gw_payments (
+    payment_id     text PRIMARY KEY,
+    order_id       text NOT NULL REFERENCES gw_orders(order_id),
+    amount_minor   bigint NOT NULL,
+    currency       text NOT NULL,
+    method         text NOT NULL,
+    status         text NOT NULL CHECK (status IN ('authorized', 'captured', 'failed', 'refunded')),
+    refunded_minor bigint NOT NULL DEFAULT 0,
+    created_at     timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS gw_refunds (
+    refund_id       text PRIMARY KEY,
+    payment_id      text NOT NULL REFERENCES gw_payments(payment_id),
+    amount_minor    bigint NOT NULL,
+    idempotency_key text NOT NULL UNIQUE,
+    created_at      timestamptz NOT NULL DEFAULT now()
+);
 """
 
 

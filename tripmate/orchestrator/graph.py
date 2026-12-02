@@ -1,7 +1,7 @@
 """Orchestrator graph wiring.
 
 router -> clarify | unsupported | [Send: search_item per item] -> rank -> relax (bounded) | no_results
-       | show_results | approval (interrupt) -> reprice -> book
+       | show_results | approval (interrupt) -> reprice -> payment (interrupt) -> book
 """
 
 from langgraph.graph import END, START, StateGraph
@@ -9,6 +9,7 @@ from psycopg_pool import AsyncConnectionPool
 
 from tripmate.orchestrator.nodes import approve, intake, search
 from tripmate.orchestrator.nodes.book import make_book
+from tripmate.orchestrator.nodes.pay import make_payment
 from tripmate.orchestrator.state import TripState
 
 
@@ -28,7 +29,8 @@ def build_graph(checkpointer, pool: AsyncConnectionPool):
     g.add_node("no_results", search.no_results)
     g.add_node("show_results", search.show_results)
     g.add_node("approval", approve.approval, destinations=("reprice", "approval", END))
-    g.add_node("reprice", approve.reprice, destinations=("book", "approval"))
+    g.add_node("reprice", approve.reprice, destinations=("payment", "approval"))
+    g.add_node("payment", make_payment(pool), destinations=("book", "payment", END))
     g.add_node("book", make_book(pool))
 
     g.add_edge(START, "router")

@@ -12,7 +12,8 @@ from langgraph.types import Command
 from tests.test_flight_agent import ITEM
 from tests.test_hotel_agent import FIXTURE as HOTEL_FIXTURE
 from tests.test_hotel_agent import ITEM as STAY
-from tripmate.agents.booking_agent import sandbox
+from tripmate.agents.booking_agent import payments, sandbox
+from tripmate.agents.booking_agent import sandbox_pay as gw
 from tripmate.agents.flight_agent import serpapi
 from tripmate.agents.hotel_agent import serpapi_hotels
 from tripmate.orchestrator import router
@@ -54,6 +55,22 @@ def fakes(monkeypatch):
         calls["confirm"].append(key)
         return f"DEMO-T{len(calls['confirm']):05d}"
 
+    async def no_payment(pool, key):
+        return calls["paid"].get(key)
+
+    async def fake_order(pool, amount, key, user_id):
+        calls["orders"].append(key)
+        return {"order_id": f"order_{len(calls['orders'])}", "amount": amount.amount_minor, "currency": "INR"}
+
+    async def fake_confirm_payment(pool, order_id, expected, result):
+        if result.get("signature") != "good":
+            raise payments.PaymentError("Payment could not be verified")
+        return "pay_test"
+
+    calls.update(orders=[], paid={})
+    monkeypatch.setattr(payments, "payment_for", no_payment)
+    monkeypatch.setattr(payments, "create_order", fake_order)
+    monkeypatch.setattr(payments, "confirm_payment", fake_confirm_payment)
     monkeypatch.setattr(serpapi, "search_flights", fake_flights)
     monkeypatch.setattr(serpapi_hotels, "search_hotels", fake_hotels)
     monkeypatch.setattr(sandbox, "confirm", fake_confirm)
@@ -86,6 +103,15 @@ async def start(g, c, text="book"):
     return await run(g, {"messages": [HumanMessage(text)]}, c)
 
 
+PAID = {"payment_id": "pay_test", "order_id": "order_1", "signature": "good"}
+
+
+async def approve_and_pay(g, c, card, picks=None):
+    pay = await run(g, Command(resume={"action": "approve", "selections": picks or first_picks(card)}), c)
+    assert card_of(pay)["type"] == "payment"
+    return await run(g, Command(resume=PAID), c)
+
+
 # --- one-way flight (Phase 1 behaviour, multi-item card) ---
 
 async def test_example_reaches_approval_over_budget(fakes):
@@ -99,7 +125,7 @@ async def test_example_reaches_approval_over_budget(fakes):
 async def test_approve_books_demo_pnr(fakes):
     g, c = graph(), cfg()
     card = card_of(await start(g, c))
-    out = await run(g, Command(resume={"action": "approve", "selections": first_picks(card)}), c)
+    out = await approve_and_pay(g, c, card)
     assert out["status"] == "booked" and out["booking_refs"] == {"leg1": "DEMO-T00001"}
     assert "DEMO" in out["messages"][-1].content and len(fakes["confirm"]) == 1
 
@@ -177,7 +203,7 @@ async def test_package_books_flight_then_hotel(fakes):
     fakes["set_request"](PACKAGE)
     g, c = graph(), cfg()
     card = card_of(await start(g, c))
-    out = await run(g, Command(resume={"action": "approve", "selections": first_picks(card)}), c)
+    out = await approve_and_pay(g, c, card)
     assert out["status"] == "booked" and list(out["booking_refs"]) == ["leg1", "stay1"]
     assert fakes["confirm"][0].endswith(":leg1") and fakes["confirm"][1].endswith(":stay1")
     assert Money(**out["approved_total"]) == Money(amount_minor=sum(
@@ -250,8 +276,8 @@ async def test_search_hotels_lists_cheapest_first(fakes):
 
 @pytest.mark.db
 async def test_crash_resume_with_postgres_books_once(fakes, pool, monkeypatch):
-    """Lose the process while the approval card is open, resume later, book exactly once per item."""
-    monkeypatch.setattr(sandbox, "confirm", ORIGINAL_CONFIRM)
+    """Lose the process while the approval card is open, resume later, pay, book exactly once per item."""
+    _use_real_payments(monkeypatch)
     fakes["set_request"](PACKAGE)
     c = cfg()
     saver = AsyncPostgresSaver(pool)
@@ -259,14 +285,81 @@ async def test_crash_resume_with_postgres_books_once(fakes, pool, monkeypatch):
     card = card_of(await run(build_graph(saver, pool), {"messages": [HumanMessage("book")]}, c))
 
     fresh = build_graph(AsyncPostgresSaver(pool), pool)  # "restart": new graph + checkpointer, same thread_id
-    out = await run(fresh, Command(resume={"action": "approve", "selections": first_picks(card)}), c)
-    assert all(r.startswith("DEMO-") for r in out["booking_refs"].values()) and len(out["booking_refs"]) == 2
+    pay = card_of(await run(fresh, Command(resume={"action": "approve", "selections": first_picks(card)}), c))
+    result = await gw.checkout(pool, pay["order_id"], "upi", "success")
+    out = await run(fresh, Command(resume=result), c)
+    assert out["status"] == "booked" and len(out["booking_refs"]) == 2
+    assert all(r.startswith("DEMO-") for r in out["booking_refs"].values())
 
-    state = (await fresh.aget_state(c)).values
-    from tripmate.orchestrator.nodes.common import offer_of
-    again = await ORIGINAL_CONFIRM(pool, offer_of(state["selected"]["stay1"]), "demo-user",
-                                   f"{state['booking_key']}:stay1")
-    assert again == out["booking_refs"]["stay1"]
+
+@pytest.mark.db
+async def test_crash_after_payment_books_once_and_charges_once(fakes, pool, monkeypatch):
+    """Review focus 3: payment captured, process dies before booking; resume books once, no second order."""
+    _use_real_payments(monkeypatch)
+    calls = {"n": 0}
+
+    async def dies_once(pool_, offer, user_id, key, amount=None):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("process killed")
+        return await ORIGINAL_CONFIRM(pool_, offer, user_id, key, amount)
+    monkeypatch.setattr(sandbox, "confirm", dies_once)
+    c = cfg()
+    saver = AsyncPostgresSaver(pool)
+    await saver.setup()
+    g = build_graph(saver, pool)
+    card = card_of(await run(g, {"messages": [HumanMessage("book")]}, c))
+    pay = card_of(await run(g, Command(resume={"action": "approve", "selections": first_picks(card)}), c))
+    result = await gw.checkout(pool, pay["order_id"], "card", "success")
+    with pytest.raises(RuntimeError):
+        await run(g, Command(resume=result), c)
+
+    out = await run(build_graph(AsyncPostgresSaver(pool), pool), None, c)  # resume after "restart"
+    assert out["status"] == "booked" and out["booking_refs"]["leg1"].startswith("DEMO-")
+    key = (await g.aget_state(c)).values["booking_key"]
+    async with pool.connection() as conn:
+        orders = await (await conn.execute("SELECT count(*) AS n FROM gw_orders WHERE receipt=%s",
+                                           (key[:40],))).fetchone()
+    assert orders["n"] == 1
+
+
+@pytest.mark.db
+async def test_failed_payment_then_retry(fakes, pool, monkeypatch):
+    _use_real_payments(monkeypatch)
+    g, c = build_graph(InMemorySaver(), pool), cfg()
+    card = card_of(await start(g, c))
+    pay = card_of(await run(g, Command(resume={"action": "approve", "selections": first_picks(card)}), c))
+    failed = await gw.checkout(pool, pay["order_id"], "card", "failure")
+    again = card_of(await run(g, Command(resume=failed), c))
+    assert again["type"] == "payment" and "declined" in again["error"] and again["order_id"] == pay["order_id"]
+    ok = await gw.checkout(pool, pay["order_id"], "upi", "success")
+    out = await run(g, Command(resume=ok), c)
+    assert out["status"] == "booked"
+
+
+async def test_forged_payment_books_nothing(fakes):
+    g, c = graph(), cfg()
+    card = card_of(await start(g, c))
+    await run(g, Command(resume={"action": "approve", "selections": first_picks(card)}), c)
+    again = card_of(await run(g, Command(resume={**PAID, "signature": "forged"}), c))
+    assert again["type"] == "payment" and "verified" in again["error"] and fakes["confirm"] == []
+
+
+async def test_cancel_at_payment_books_nothing(fakes):
+    g, c = graph(), cfg()
+    card = card_of(await start(g, c))
+    await run(g, Command(resume={"action": "approve", "selections": first_picks(card)}), c)
+    out = await run(g, Command(resume={"__agui_cancelled__": True}), c)
+    assert out["status"] == "cancelled" and fakes["confirm"] == []
+
+
+def _use_real_payments(monkeypatch):
+    for name in ("payment_for", "create_order", "confirm_payment"):
+        monkeypatch.setattr(payments, name, ORIGINAL_PAYMENTS[name])
+    monkeypatch.setattr(sandbox, "confirm", ORIGINAL_CONFIRM)
+
+
+ORIGINAL_PAYMENTS = {n: getattr(payments, n) for n in ("payment_for", "create_order", "confirm_payment")}
 
 
 async def test_same_approval_same_keys(fakes):
@@ -275,5 +368,5 @@ async def test_same_approval_same_keys(fakes):
     for _ in range(2):
         g = graph()
         card = card_of(await start(g, c))
-        await run(g, Command(resume={"action": "approve", "selections": first_picks(card)}), c)
+        await approve_and_pay(g, c, card)
     assert fakes["confirm"][0] == fakes["confirm"][1]

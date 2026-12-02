@@ -27,6 +27,12 @@ class Settings(BaseSettings):
     llm_primary_model: str = "openai/gpt-oss-120b"
     llm_fallback_model: str = "gemini-3.5-flash-lite"
 
+    payment_provider: Literal["sandbox", "razorpay"] = "sandbox"
+    # Local-only secrets for the simulated gateway (test defaults; real values come from .env).
+    sandbox_pay_key_secret: str = "test-sandbox-key-secret"
+    payment_webhook_secret: str = "test-webhook-secret"
+    tripmate_public_api_url: str = "http://localhost:8765"
+
     langfuse_public_key: str = ""
     langfuse_secret_key: str = ""
     langfuse_host: str = "http://localhost:3000"
@@ -42,6 +48,8 @@ def assert_safe_mode(s: Settings) -> None:
     bad = LIVE_PREFIXES if s.tripmate_mode == "demo" else TEST_PREFIXES
     if any(k.startswith(bad) for k in keys if k):
         raise UnsafeConfigError(f"{s.tripmate_mode} mode refuses keys starting with {bad}")
+    if s.tripmate_mode == "live" and s.payment_provider == "sandbox":
+        raise UnsafeConfigError("live mode can't use the simulated payment gateway")
 
 
 @lru_cache

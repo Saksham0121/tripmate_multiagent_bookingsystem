@@ -31,6 +31,8 @@ class TripState(TypedDict, total=False):
     selected: dict[str, dict]           # item_id -> offer the user approved
     approved_total: dict | None         # Money the user saw
     booking_key: str | None             # idempotency key, fixed at approval time
+    payment: dict | None                # {order_id, payment_id} once captured
+    payment_error: str | None
     booking_refs: dict[str, str]        # item_id -> DEMO- reference
     status: Literal[
         "routed", "needs_info", "out_of_scope", "unsupported", "search_failed", "no_results", "results_shown",

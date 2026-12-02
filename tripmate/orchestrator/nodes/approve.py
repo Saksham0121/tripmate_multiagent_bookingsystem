@@ -77,4 +77,4 @@ async def reprice(state: TripState) -> Command:
         return Command(goto="approval", update={
             "ranked": ranked, "selected": {},
             "approval_error": "Prices changed: " + "; ".join(changed) + ". Please confirm again."})
-    return Command(goto="book")
+    return Command(goto="payment")
