@@ -1,0 +1,41 @@
+[project]
+name = "tripmate"
+version = "0.1.0"
+description = "TripMate multi-agent travel assistant"
+requires-python = ">=3.13"
+dependencies = [
+    "ag-ui-langgraph>=0.1.0",
+    "fastapi>=0.165.0",
+    "httpx>=0.29.0",
+    "langgraph>=1.2.25",
+    "langgraph-checkpoint-postgres>=3.2.1",
+    "openai>=3.62.2",
+    "psycopg[binary,pool]>=3.3.9",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.3",
+    "redis>=8.2.0",
+    "uvicorn[standard]>=0.55.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["tripmate"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = ["live: calls real external APIs (skipped unless -m live)", "db: needs Postgres from docker compose"]
+addopts = "-m 'not live'"
+
+[tool.ruff]
+line-length = 110
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "ruff>=0.17.6",
+]
