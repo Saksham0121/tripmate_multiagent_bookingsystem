@@ -140,6 +140,8 @@ web/
 - [ ] Tests: hotel confirm → `DEMO-` ref, kind hotel; cancel twice → one `CANCELLED`, same view; user B `get_booking` of A's ref → None; change → old `CHANGED`, new `CONFIRMED`; confirm and outbox row commit together (forced error after insert → neither row exists).
 
 ### P2.7 Saga + reprice
+> **As built:** nodes `book` → `partial_failure` → `compensate` in `orchestrator/nodes/book.py`. If nothing was booked yet, the trip is refunded without asking. Dismissing the question keeps bookings. Cancel-all refunds full prices (our failure, no fee).
+
 - `reprice` re-prices **every** selected item; total above approved total or any budget → back to approval with the changed lines marked.
 - `book_items`: books in order with per-item keys; on `ProviderError` → `interrupt({type:"partial_failure", booked:[...], failed:{item, reason}, options:["keep_booked","cancel_all"]})`.
   - `keep_booked` → refund the failed item's amount (partial refund) → notify.

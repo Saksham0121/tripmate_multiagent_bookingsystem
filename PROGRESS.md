@@ -3,9 +3,9 @@
 > Updated at the **end of every coding session** (RULES.md #4).
 > Newest session log entry goes on top. Task IDs refer to [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md).
 
-**Current phase:** Phase 2 🔨 in progress (6/12 tasks) — payments run on a simulated gateway; next: P2.7 saga, P2.1 auth
+**Current phase:** Phase 2 🔨 in progress (7/12 tasks, 3/6 exit criteria) — next: P2.1 auth, P2.8 manage bookings
 **Mode:** demo (no real bookings, no real money)
-**Last updated:** 2026-12-02 (session 4)
+**Last updated:** 2026-12-02 (session 5)
 
 ---
 
@@ -15,7 +15,7 @@
 |---|---|---|---|---|
 | 0. Design | ✅ Done | — | — | ARCHITECTURE.md, COMPONENTS.md |
 | 1. Foundation + flight booking slice | ✅ Done | 13 / 13 | 7 / 7 | [docs/plans/phase-1.md](docs/plans/phase-1.md) |
-| 2. Full booking engine | 🔨 In progress | 6 / 12 | 0 / 6 | [docs/plans/phase-2.md](docs/plans/phase-2.md) |
+| 2. Full booking engine | 🔨 In progress | 7 / 12 | 3 / 6 | [docs/plans/phase-2.md](docs/plans/phase-2.md) |
 | 3. Memory, policy and A2A | ⏳ Not started | 0 / 11 | 0 / 6 | — |
 | 4. Hardening and interview demo | ⏳ Not started | 0 / 10 | 0 / 5 | — |
 
@@ -48,7 +48,7 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 - [x] P2.4 Multi-item graph
 - [x] P2.5 Payments (simulated gateway; Razorpay adapter later)
 - [x] P2.6 Booking Agent (hotels, change, cancel)
-- [ ] P2.7 Saga + reprice
+- [x] P2.7 Saga + reprice
 - [ ] P2.8 Manage bookings paths
 - [ ] P2.9 Notifications (outbox → Redis Stream → bell + email)
 - [ ] P2.10 UI v2 (My Trips, payment, bell)
@@ -111,6 +111,9 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 | 2026-12-02 | **Simulated payment gateway** replaces Razorpay test mode for now (`PAYMENT_PROVIDER=sandbox`) | Owner couldn't get Razorpay test keys. The simulator keeps the real contract: order + unique receipt, checkout returning id + HMAC signature, server-side verify + fetch, auto-capture, idempotent refunds, signed webhooks with dedupe. Live mode refuses the simulator |
 | 2026-12-02 | Demo checkout collects no card/UPI details, only method + outcome | RULES #10; nothing card-like should exist anywhere in the demo |
 | 2026-12-02 | `create_order` runs before the payment `interrupt()` | The node re-runs on resume; safe because one order per booking key (receipt) |
+| 2026-12-02 | Saga: stop at the first provider failure; if something is booked, ask (keep booked / cancel all); if nothing is booked, refund without asking; dismissing the question = keep booked | Ask before undo (ARCHITECTURE §10.2), but money for unbooked items always goes back |
+| 2026-12-02 | Cancel-all after a provider failure refunds the full price (no fare-rule fee) | The failure is ours, not the traveller's |
+| 2026-12-02 | `POST /demo/fail-next` demo switch (demo mode only) | Needed to show the saga live; the admin demo panel (P4.4) replaces it |
 | 2026-12-02 | CopilotKit runtime telemetry disabled (`COPILOTKIT_TELEMETRY_DISABLED=true` in `web/.env.local`) | Privacy; nothing leaves the machine unasked |
 
 ## Blockers / open questions
@@ -170,6 +173,14 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 **Verified in browser:** full interview sentence → approve → demo checkout ₹7,267 → "Simulate failed payment" shows the decline → pay with UPI → flight `DEMO-1GXAJ9` + hotel `DEMO-9S5QVU`. DB: 1 order, failed card attempt + captured UPI payment, ledger CAPTURED, 1 signed `payment.captured` webhook recorded.
 **Exit criteria:** "full example → payment → flight + hotel" ✅ except notification/email (P2.9).
 **Next:** P2.7 saga (partial failure → ask → refund via the gateway), then P2.1 auth.
+
+### 2026-12-02: Session 5 (Phase 2, saga)
+**Done:** P2.7: `book` stops at the first provider failure → `partial_failure` (interrupt: keep booked / cancel all; nothing booked → refund without asking) → `compensate` (sandbox cancel + gateway refund per item, own idempotency keys, safe to re-run). Partial-failure card in the UI; `/demo/fail-next` switch.
+**Tests:** `uv run pytest -q` → 122 passed. New: asks before undoing; keep → refunds only the failed item; cancel all → cancels flight + refunds both items; dismiss keeps bookings; first item fails → refund without asking; **real gateway: cancel all refunds exactly once even when compensation re-runs**; price rise creates no payment order.
+**Verified in browser:** hotel set to fail → full example → approve → pay ₹7,267 → card "Part of your trip couldn't be booked" (flight `DEMO-KZZC6A` booked; keep → refund ₹683, cancel all → refund ₹7,267) → Cancel everything → "₹7,267 has been refunded". DB: flight CANCELLED with ₹6,584 refunded, hotel FAILED, payment 726700 captured / 726700 refunded, gateway `refunded`, 2 refund rows.
+**Fixed:** saga message showed the internal id `stay1`; now the readable label.
+**Exit criteria met (3/6):** price rise → back to approval, no order; hotel failure → user asked, cancel all → flight cancelled + one refund per item; duplicate webhook processed once.
+**Next:** P2.1 (Better Auth + thread ownership), then P2.8 (manage bookings).
 
 <!-- Template, copy for each session, newest on top:
 ### YYYY-MM-DD: Session N (Phase X)

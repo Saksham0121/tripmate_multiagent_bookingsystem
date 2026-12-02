@@ -9,7 +9,7 @@ from fastapi import FastAPI, HTTPException, Request
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from pydantic import BaseModel
 
-from tripmate.agents.booking_agent import payments, sandbox_pay
+from tripmate.agents.booking_agent import payments, sandbox, sandbox_pay
 from tripmate.orchestrator.graph import build_graph
 from tripmate.shared.config import assert_safe_mode, get_settings
 from tripmate.shared.db import open_pool
@@ -87,3 +87,17 @@ async def payment_webhook(request: Request) -> dict:
     except payments.InvalidSignature as e:
         raise HTTPException(400, "invalid signature") from e
     return {"status": result}
+
+
+class FailNextIn(BaseModel):
+    kind: Literal["flight", "hotel"]
+
+
+@app.post("/demo/fail-next")
+async def demo_fail_next(body: FailNextIn) -> dict:
+    """Demo scenario switch: the next booking of this kind is rejected by the sandbox provider. Demo mode only.
+    shortcut: unauthenticated and process-wide; the admin-only demo panel (P4.4) replaces it."""
+    if settings.tripmate_mode != "demo":
+        raise HTTPException(404)
+    sandbox.FAIL_NEXT.add(body.kind)
+    return {"fail_next": sorted(sandbox.FAIL_NEXT)}

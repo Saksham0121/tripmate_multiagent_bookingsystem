@@ -168,7 +168,7 @@ async def test_price_rise_goes_back_to_approval(fakes, monkeypatch):
     card = card_of(await start(g, c))
     first = card["items"][0]["options"][0]
     again = card_of(await run(g, Command(resume={"action": "approve", "selections": first_picks(card)}), c))
-    assert "changed" in again["error"] and fakes["confirm"] == []
+    assert "changed" in again["error"] and fakes["confirm"] == [] and fakes["orders"] == []  # no order created
     same = next(o for o in again["items"][0]["options"] if o["offer_id"] == first["offer_id"])
     assert same["price"]["amount_minor"] == first["price"]["amount_minor"] + 68000
 
@@ -427,7 +427,8 @@ async def test_cancel_all_cancels_flight_and_refunds_everything(fakes):
     g, c, card, _ = await book_package_with_failure(fakes)
     out = await run(g, Command(resume={"action": "cancel_all"}), c)
     bk = out["booking_key"]
-    assert out["status"] == "refunded"
+    assert out["status"] == "refunded" and "hotel near DEL airport" in out["messages"][-1].content
+    assert "stay1" not in out["messages"][-1].content
     assert list(fakes["cancels"]) == [f"{bk}:cancel:leg1"]
     assert fakes["cancels"][f"{bk}:cancel:leg1"][1] == amount(card["items"][0]["options"][0])  # our fault: full refund
     assert sorted(fakes["refunds"]) == [f"{bk}:refund:leg1", f"{bk}:refund:stay1"]

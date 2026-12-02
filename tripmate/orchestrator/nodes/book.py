@@ -91,9 +91,10 @@ def make_compensate(pool: AsyncConnectionPool):
             await payments.refund(pool, key, _amount(state, item_id), f"{key}:refund:{item_id}")
             done_steps.append(f"refunded {item_id}")
         refunded = _sum([_amount(state, i) for i in to_refund])
-        failed = state["failed_item"]["item_id"]
+        items = {i.item_id: i for i in request_of(state).items}
+        failed = item_label(items[state["failed_item"]["item_id"]])
         if cancel_all:
-            text = (f"I couldn't book {failed}, so nothing is booked now. "
+            text = (f"I couldn't book the {failed[:1].lower()}{failed[1:]}, so nothing is booked now. "
                     f"{refunded.display()} has been refunded (DEMO).")
             return {**done(state, text, "refunded"), "booking_refs": {}, "compensations_done": done_steps}
         kept = "\n".join(f"- **{refs[i]}** · {offer_line(offer_of(state['selected'][i]))}" for i in refs)

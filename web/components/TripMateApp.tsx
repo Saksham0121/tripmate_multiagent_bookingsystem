@@ -4,6 +4,7 @@ import { CopilotChat, CopilotKit, useInterrupt } from "@copilotkit/react-core/v2
 import "@copilotkit/react-core/v2/styles.css";
 import { useSyncExternalStore } from "react";
 import { ApprovalCard, type ApprovalPayload } from "@/components/ApprovalCard";
+import { PartialFailureCard, type PartialFailurePayload } from "@/components/PartialFailureCard";
 import { PaymentStep, type PaymentPayload } from "@/components/PaymentStep";
 
 const noop = () => () => {};
@@ -12,7 +13,7 @@ function ApprovalInterrupt() {
   useInterrupt({
     render: ({ interrupt, resolve, cancel }) => {
       // The LangGraph interrupt payload travels in metadata.langgraph.raw (ag-ui-langgraph mapping).
-      const payload = (interrupt?.metadata as { langgraph?: { raw?: ApprovalPayload | PaymentPayload } } | undefined)
+      const payload = (interrupt?.metadata as { langgraph?: { raw?: ApprovalPayload | PaymentPayload | PartialFailurePayload } } | undefined)
         ?.langgraph?.raw;
       if (payload?.type === "approve_trip") {
         return (
@@ -26,6 +27,9 @@ function ApprovalInterrupt() {
       }
       if (payload?.type === "payment") {
         return <PaymentStep key={interrupt?.id} payload={payload} onResult={(r) => resolve(r)} onCancel={() => cancel()} />;
+      }
+      if (payload?.type === "partial_failure") {
+        return <PartialFailureCard key={interrupt?.id} payload={payload} onChoose={(action) => resolve({ action })} />;
       }
       return <></>;
     },
