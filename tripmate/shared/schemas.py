@@ -87,6 +87,8 @@ class HotelOffer(BaseModel):
     provider: Literal["serpapi", "sandbox"]
     name: str
     kind: Literal["hotel", "vacation_rental"]
+    check_in: date
+    nights: int
     stars: int | None
     rating: float | None
     price_per_night: Money

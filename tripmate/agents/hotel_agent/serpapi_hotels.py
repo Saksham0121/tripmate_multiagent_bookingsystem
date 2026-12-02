@@ -47,6 +47,7 @@ def parse_hotels(raw: dict, item: HotelItem, center: tuple[float, float] | None)
             provider="serpapi",
             name=p.get("name", "Unnamed property"),
             kind="vacation_rental" if p.get("type") == "vacation rental" else "hotel",
+            check_in=item.check_in, nights=item.nights,
             stars=p.get("extracted_hotel_class"),
             rating=p.get("overall_rating"),
             price_per_night=Money.from_rupees(nightly),
