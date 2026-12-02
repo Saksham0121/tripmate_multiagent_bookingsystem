@@ -18,6 +18,7 @@ from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from pydantic import BaseModel
 
 from tripmate.agents.booking_agent import payments, sandbox, sandbox_pay
+from tripmate.agents.hotel_agent import adk_agent as adk_hotel
 from tripmate.orchestrator import events
 from tripmate.orchestrator.agents import directory
 from tripmate.orchestrator.graph import build_graph
@@ -155,6 +156,16 @@ async def payment_webhook(request: Request) -> dict:
     except payments.InvalidSignature as e:
         raise HTTPException(400, "invalid signature") from e
     return {"status": result}
+
+
+@app.post("/demo/ask-next")
+async def demo_ask_next(user: CurrentUser) -> dict:
+    """Demo switch: the Hotel Agent's next search asks its tie-break question (shows A2A input-required live).
+    shortcut: process-wide and any signed-in user; the admin demo panel (P4.4) replaces it."""
+    if settings.tripmate_mode != "demo":
+        raise HTTPException(404)
+    adk_hotel.ASK_NEXT.add("search_hotels")
+    return {"ask_next": True}
 
 
 class FailNextIn(BaseModel):

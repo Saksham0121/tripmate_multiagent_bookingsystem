@@ -52,6 +52,7 @@ class RouterPreference(BaseModel):
     avoid_red_eye: bool
     time_window: TimeWindow
     hotel_min_stars: int | None
+    hotel_extras: list[Literal["breakfast", "free_cancellation"]]
 
 
 class RouterOutput(BaseModel):
@@ -99,7 +100,7 @@ Rules:
 - hotels[].like_trip: when the user wants a hotel "like my X trip/stay", the short reference, e.g. "Goa trip".
 - preferences: only for update_preferences ("from now on…", "I always prefer…"): one entry per preference with the
   user's words in `text` and the matching fields (airlines as IATA, avoid_red_eye for "no red-eye / overnight
-  flights", time_window, hotel_min_stars); else an empty list.
+  flights", time_window, hotel_min_stars, hotel_extras such as "breakfast"); else an empty list.
 - sub_requests: when the latest message asks for 2+ separate things ("cancel X and book Y"), each one rewritten as a
   self-contained sentence, in the user's order; else an empty list.
 - Follow-ups: <previous_request> and <options_shown> (if present) describe the last request and the numbered
@@ -173,7 +174,8 @@ async def route(text: str, today: date) -> TripRequest:
         question=out.question,
         preferences=[Preference(text=p.text, hints=PreferenceHints(
             preferred_airlines=[a.upper() for a in p.preferred_airlines_iata], avoid_red_eye=p.avoid_red_eye,
-            time_window=p.time_window, hotel_min_stars=p.hotel_min_stars)) for p in out.preferences if p.text],
+            time_window=p.time_window, hotel_min_stars=p.hotel_min_stars, hotel_extras=list(p.hotel_extras)))
+            for p in out.preferences if p.text],
         sub_requests=[s for s in out.sub_requests if s.strip()] if len(out.sub_requests) > 1 else [],
         pick_option=out.pick_option,
     )

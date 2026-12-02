@@ -20,13 +20,15 @@ def build(factory, url):
     @asynccontextmanager
     async def lifespan(app):
         holder["pool"] = await open_pool()
-        yield
+        async with original(app):  # keep the app's own startup (Google ADK attaches its A2A routes there)
+            yield
         await holder["pool"].close()
 
     class LazyPool:  # the app is built before its pool opens; skills look the pool up per call
         def __getattr__(self, name):
             return getattr(holder["pool"], name)
     app = factory(LazyPool(), url)
+    original = app.router.lifespan_context
     app.router.lifespan_context = lifespan
     return app
 

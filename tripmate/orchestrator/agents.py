@@ -12,7 +12,7 @@ from psycopg_pool import AsyncConnectionPool
 from tripmate.agents.booking_agent import payments, sandbox, sandbox_pay
 from tripmate.agents.booking_agent import server as booking
 from tripmate.agents.flight_agent import server as flight
-from tripmate.agents.hotel_agent import server as hotel
+from tripmate.agents.hotel_agent import adk_agent as hotel  # Google ADK (P3.8)
 from tripmate.agents.notification_agent import server as notification
 from tripmate.agents.policy_agent import server as policy
 from tripmate.agents.preference_agent import server as preference

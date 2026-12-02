@@ -97,3 +97,54 @@ export function ChooseBookingCard({
     </section>
   );
 }
+
+// Another agent asked back (A2A input-required), e.g. the Hotel Agent's tie-break question.
+export type AgentQuestionPayload = { type: "agent_question"; agent: string; label: string; question: string; options: string[] };
+const OPTION_LABEL: Record<string, string> = { breakfast: "Free breakfast", rating: "Higher rating" };
+
+export function AgentQuestionCard({
+  payload,
+  onAnswer,
+  onDismiss,
+}: {
+  payload: AgentQuestionPayload;
+  onAnswer: (answer: string) => void;
+  onDismiss: () => void;
+}) {
+  const [sent, setSent] = useState(false);
+  return (
+    <section className={card}>
+      <p className="mb-1 text-xs font-medium text-zinc-500">
+        {payload.agent} · {payload.label}
+      </p>
+      <h2 className="mb-3 text-sm font-semibold">{payload.question}</h2>
+      <div className="flex flex-wrap gap-2">
+        {payload.options.map((o) => (
+          <button
+            key={o}
+            type="button"
+            disabled={sent}
+            onClick={() => {
+              setSent(true);
+              onAnswer(o);
+            }}
+            className={primary}
+          >
+            {OPTION_LABEL[o] ?? o}
+          </button>
+        ))}
+        <button
+          type="button"
+          disabled={sent}
+          onClick={() => {
+            setSent(true);
+            onDismiss();
+          }}
+          className={secondary}
+        >
+          No preference
+        </button>
+      </div>
+    </section>
+  );
+}

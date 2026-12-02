@@ -76,6 +76,7 @@ class PreferenceHints(BaseModel):
     avoid_red_eye: bool = False
     time_window: TimeWindow = "any"
     hotel_min_stars: int | None = None
+    hotel_extras: list[str] = []  # "breakfast" / "free_cancellation": answers the Hotel Agent's tie-break question
 
 
 class Preference(BaseModel):

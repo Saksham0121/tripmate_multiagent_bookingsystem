@@ -139,7 +139,7 @@ async def test_preferences_and_like_trip_pass_through(llm_returns):
     from tripmate.orchestrator.router import RouterPreference
     o = package(like_trip="Goa trip").model_copy(update={"preferences": [RouterPreference(
         text="No red-eye flights", preferred_airlines_iata=["6e"], avoid_red_eye=True, time_window="any",
-        hotel_min_stars=None)]})
+        hotel_min_stars=None, hotel_extras=[])]})
     llm_returns(o)
     req = await router.route("x", TODAY)
     assert req.items[1].like_trip == "Goa trip"

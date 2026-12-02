@@ -73,10 +73,11 @@ def scope_of(skill: AgentSkill) -> str | None:
     return None
 
 
-def build_card(name: str, description: str, url: str, skills: list[Skill], version: str = "1.0.0") -> AgentCard:
+def build_card(name: str, description: str, url: str, skills: list[Skill], version: str = "1.0.0",
+               rpc_path: str = RPC_PATH) -> AgentCard:
     return AgentCard(
         name=name, description=description, version=version,
-        supported_interfaces=[AgentInterface(url=f"{url}{RPC_PATH}", protocol_binding="JSONRPC", protocol_version="1.0")],
+        supported_interfaces=[AgentInterface(url=f"{url}{rpc_path}", protocol_binding="JSONRPC", protocol_version="1.0")],
         capabilities=AgentCapabilities(streaming=False),
         default_input_modes=["application/json"], default_output_modes=["application/json"],
         security_schemes={"bearer": SecurityScheme(http_auth_security_scheme=HTTPAuthSecurityScheme(
@@ -131,23 +132,27 @@ class SkillExecutor(AgentExecutor):
         raise NotImplementedError("skills are short; nothing to cancel")
 
 
+def token_check(name: str, scopes: dict[str, str], rpc_path: str = RPC_PATH):
+    """HTTP middleware: no valid scoped token for the named skill -> 401/403 before any A2A handling.
+    The Agent Card stays public. Works for any Starlette app (ours and Google ADK's)."""
+    async def authenticate(request: Request, call_next):
+        if request.method == "POST" and request.url.path == rpc_path:
+            scope = scopes.get(request.headers.get(SKILL_HEADER, ""))
+            if scope is None:
+                return JSONResponse({"error": "unknown skill"}, status_code=400)
+            try:
+                verify(request.headers.get("authorization"), name, scope)
+            except AuthError as e:
+                return JSONResponse({"error": e.detail}, status_code=e.status)
+        return await call_next(request)
+    return authenticate
+
+
 def make_agent_app(name: str, description: str, url: str, skills: list[Skill]) -> FastAPI:
     by_id = {s.id: s for s in skills}
     card = build_card(name, description, url, skills)
     app = FastAPI(title=name)
-
-    @app.middleware("http")
-    async def authenticate(request: Request, call_next):
-        """No valid scoped token for the named skill -> 401/403 before the A2A handler runs (card stays public)."""
-        if request.url.path == RPC_PATH:
-            skill = by_id.get(request.headers.get(SKILL_HEADER, ""))
-            if skill is None:
-                return JSONResponse({"error": "unknown skill"}, status_code=400)
-            try:
-                verify(request.headers.get("authorization"), name, skill.scope)
-            except AuthError as e:
-                return JSONResponse({"error": e.detail}, status_code=e.status)
-        return await call_next(request)
+    app.middleware("http")(token_check(name, {s.id: s.scope for s in skills}))
 
     @app.get("/health")
     async def health() -> dict:

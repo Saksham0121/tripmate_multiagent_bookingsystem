@@ -136,3 +136,29 @@ def apply_policy_cabin(item: FlightItem, rules: PolicyRules) -> tuple[FlightItem
                 f"({rules.cite('max_cabin')})")
         return item.model_copy(update={"cabin": rules.max_cabin}), note
     return item, None
+
+
+
+TIE = 0.01  # prices within 1 % count as "almost the same"
+
+
+def has_breakfast(h: HotelOffer) -> bool:
+    return any("breakfast" in a.lower() for a in h.amenities)
+
+
+def near_equal(a: HotelOffer, b: HotelOffer) -> bool:
+    lo, hi = sorted((a.total.amount_minor, b.total.amount_minor))
+    return hi - lo <= lo * TIE
+
+
+def tie_break(offers: list[HotelOffer], prefer: str | None) -> list[HotelOffer]:
+    """The user's answer to the Hotel Agent's question reorders near-equal neighbours only."""
+    out = list(offers)
+    for i in range(len(out) - 1):
+        a, b = out[i], out[i + 1]
+        if not near_equal(a, b):
+            continue
+        if (prefer == "breakfast" and has_breakfast(b) and not has_breakfast(a)) or \
+                (prefer == "rating" and (b.rating or 0) > (a.rating or 0)):
+            out[i], out[i + 1] = b, a
+    return out

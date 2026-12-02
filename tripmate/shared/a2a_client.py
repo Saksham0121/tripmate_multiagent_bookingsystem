@@ -88,8 +88,12 @@ class AgentDirectory:
             raise AgentCallError(skill, "NoTask", "agent returned no task")
         state = task.status.state
         if state == TaskState.TASK_STATE_COMPLETED:
-            return json.loads(get_data_parts(task.artifacts[-1].parts)[0]["output_json"])
-        detail = (get_data_parts(task.status.message.parts) or [{}])[0] if task.status.HasField("message") else {}
+            out = json.loads(get_data_parts(task.artifacts[-1].parts)[0]["output_json"])
+            if not (isinstance(out, dict) and "__error__" in out):
+                return out
+            detail = {"error": out["__error__"]["kind"], "message": out["__error__"]["message"]}  # (ADK agents)
+        else:
+            detail = (get_data_parts(task.status.message.parts) or [{}])[0] if task.status.HasField("message") else {}
         if state == TaskState.TASK_STATE_INPUT_REQUIRED:
             raise InputRequired(detail, task.id, task.context_id)
         kind, message = detail.get("error", "AgentError"), detail.get("message", "agent failed")

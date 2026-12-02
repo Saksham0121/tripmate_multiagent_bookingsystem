@@ -1,6 +1,6 @@
 """Parallel search (one branch per item via Send), ranking, budget report, bounded relaxation."""
 
-from langgraph.types import Send
+from langgraph.types import Send, interrupt
 
 from tripmate.agents.policy_agent import policy
 from tripmate.agents.price_agent import pricing
@@ -23,8 +23,10 @@ from tripmate.orchestrator.ranking import (
     prefer_hotels,
     rank_flights,
     rank_hotels,
+    tie_break,
 )
 from tripmate.orchestrator.state import TripState
+from tripmate.shared.a2a_client import InputRequired
 from tripmate.shared.schemas import FlightItem, PreferenceHints
 from tripmate.shared.serpapi_client import SearchError
 
@@ -33,7 +35,9 @@ MAX_RELAX_ROUNDS = 2
 
 
 def plan_search(state: TripState) -> list[Send]:
-    return [Send("search_item", {"item": i.model_dump(mode="json")}) for i in search_items(request_of(state))]
+    hints = (state.get("context") or {}).get("hints") or {}
+    return [Send("search_item", {"item": i.model_dump(mode="json"), "hints": hints})
+            for i in search_items(request_of(state))]
 
 
 def make_search_item(agents):
@@ -41,13 +45,32 @@ def make_search_item(agents):
         """One parallel branch: the Flight or Hotel Agent, found by skill id in the Agent Cards."""
         item = ITEM.validate_python(payload["item"])
         kind = "flight" if isinstance(item, FlightItem) else "hotel"
+        skill, inp = f"search_{kind}s", {"item": item.model_dump(mode="json")}
         try:
-            out = await agents.call(f"search_{kind}s", {"item": item.model_dump(mode="json")})
-            result = {"item_id": item.item_id, "kind": kind, "offers": out["offers"]}
+            try:
+                out = await agents.call(skill, inp)
+            except InputRequired as q:  # the agent asked back (A2A input-required)
+                answer = _answer(q.question.get("args") or q.question, payload.get("hints") or {},
+                                 agents.agent_for(skill), item)
+                out = await agents.call(skill, {**inp, "tie_break": answer}, task_id=q.task_id,
+                                        context_id=q.context_id)
+            result = {"item_id": item.item_id, "kind": kind, "offers": out["offers"], "prefer": out.get("prefer")}
         except SearchError as e:
             result = {"item_id": item.item_id, "kind": kind, "error": str(e)}
         return {"search_results": [result]}
     return search_item
+
+
+def _answer(question: dict, hints: dict, agent: str, item) -> str:
+    """Answer from stored preferences when they decide it; otherwise ask the user (interrupt)."""
+    options = question.get("options") or []
+    known = [o for o in options if o in (hints.get("hotel_extras") or [])]
+    if known:
+        return known[0]
+    reply = interrupt({"type": "agent_question", "mode": "demo", "agent": agent, "item_id": item.item_id,
+                       "label": item_label(item), "question": question.get("question", ""), "options": options})
+    reply = reply if isinstance(reply, dict) else {}
+    return reply.get("answer") if reply.get("answer") in options else "none"  # dismissed: no preference
 
 
 def _latest(state: TripState) -> dict[str, dict]:
@@ -91,7 +114,8 @@ async def rank_items(state: TripState, agents, user_id: str) -> dict:
             best = prefer_flights(best, hints, item)
         else:
             radius = state.get("radius_km", {}).get(item.item_id, RADII_KM[0])
-            best = prefer_hotels(rank_hotels(filter_hotels(offers, item, radius_km=radius), req.sort_by), hints, item)
+            best = rank_hotels(filter_hotels(offers, item, radius_km=radius), req.sort_by)
+            best = prefer_hotels(tie_break(best, res.get("prefer")), hints, item)
             ref = (ctx.get("like") or {}).get(item.item_id)
             if ref:  # "like my Goa trip": reference attributes + similarity (Preference Agent, COMPONENTS §2)
                 out = await agents.call("rank_like", {"offers": [h.model_dump(mode="json") for h in best],

@@ -7,6 +7,7 @@ dependencies = [
     "a2a-sdk[http-server]==1.4.0",
     "ag-ui-langgraph>=0.1.0",
     "fastapi>=0.165.0",
+    "google-adk[a2a]==2.15.1",
     "httpx>=0.29.0",
     "langfuse>=5.2.0",
     "langgraph>=1.2.25",

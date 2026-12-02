@@ -114,7 +114,8 @@ def merge_hints(memories: list[Memory]) -> PreferenceHints:
         preferred_airlines=list(dict.fromkeys(a.upper() for h in hints for a in h.preferred_airlines)),
         avoid_red_eye=any(h.avoid_red_eye for h in hints),
         time_window=windows[0] if windows else "any",
-        hotel_min_stars=max(stars) if stars else None)
+        hotel_min_stars=max(stars) if stars else None,
+        hotel_extras=list(dict.fromkeys(e for h in hints for e in h.hotel_extras)))
 
 
 async def find_reference(pool: AsyncConnectionPool, user_id: str, text: str) -> Memory | None:

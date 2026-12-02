@@ -7,6 +7,8 @@ import { useState, useSyncExternalStore } from "react";
 import { authClient } from "@/lib/auth-client";
 import { ApprovalCard, type ApprovalPayload } from "@/components/ApprovalCard";
 import {
+  AgentQuestionCard,
+  type AgentQuestionPayload,
   CancelCard,
   ChooseBookingCard,
   type CancelPayload,
@@ -24,7 +26,13 @@ function ApprovalInterrupt() {
   useInterrupt({
     render: ({ interrupt, resolve, cancel }) => {
       // The LangGraph interrupt payload travels in metadata.langgraph.raw (ag-ui-langgraph mapping).
-      type Payload = ApprovalPayload | PaymentPayload | PartialFailurePayload | CancelPayload | ChooseBookingPayload;
+      type Payload =
+        | ApprovalPayload
+        | PaymentPayload
+        | PartialFailurePayload
+        | CancelPayload
+        | ChooseBookingPayload
+        | AgentQuestionPayload;
       const payload = (interrupt?.metadata as { langgraph?: { raw?: Payload } } | undefined)?.langgraph?.raw;
       if (payload?.type === "approve_trip") {
         return (
@@ -44,6 +52,16 @@ function ApprovalInterrupt() {
       }
       if (payload?.type === "approve_cancel") {
         return <CancelCard key={interrupt?.id} payload={payload} onChoose={(action) => resolve({ action })} />;
+      }
+      if (payload?.type === "agent_question") {
+        return (
+          <AgentQuestionCard
+            key={interrupt?.id}
+            payload={payload}
+            onAnswer={(answer) => resolve({ answer })}
+            onDismiss={() => resolve({ answer: null })}
+          />
+        );
       }
       if (payload?.type === "choose_booking") {
         return (
