@@ -397,7 +397,7 @@ Rule of thumb: **MCP for tools (vertical: agent → its capabilities), A2A for d
 | Component | Choice | Why better than the alternative |
 |---|---|---|
 | Web UI | **Next.js + CopilotKit (AG-UI) + Tailwind/shadcn-ui** | AG-UI gives streaming, shared state and LangGraph interrupt handling out of the box. Streamlit re-runs the script on every click and suits demos only; Chainlit is limited for custom screens (My Trips, payment); plain React + WebSockets means reinventing the protocol. Details: ARCHITECTURE §3 |
-| User auth | **Auth.js** | Free, Google sign-in / email link, gives `user_id` for memory and bookings |
+| User auth | **Better Auth** | Free, open source, users in our Postgres; Auth.js is now maintained by the Better Auth team, who recommend Better Auth for new projects |
 | API gateway / backend | **FastAPI** | Async (many concurrent waits on provider APIs), Pydantic built in, SSE streaming. Flask is sync-first; Django is heavier than needed |
 | Cache, rate limits, streams | **Redis** | One tool for cache, token buckets and Streams. Memcached has no streams; Kafka is heavier |
 | Observability | **Langfuse (self-hosted) + OpenTelemetry** | Free and open source (MIT), ingests OTel and LangGraph callbacks, shows agent graphs, tracks cost. LangSmith self-hosting is Enterprise-only; Phoenix is a good alternative |

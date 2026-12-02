@@ -6,7 +6,7 @@
 **Rules:** [RULES.md](RULES.md) (apply to every task)
 **Progress:** [PROGRESS.md](PROGRESS.md) (updated at the end of every coding session)
 
-**Tech stack:** Python 3.13, LangGraph 1.x, FastAPI, Pydantic v2, PostgreSQL 16 + pgvector, Redis 7, Gemini Flash (+ Groq fallback), `a2a-sdk` v1.0, Next.js + CopilotKit (AG-UI) + Tailwind/shadcn-ui, Auth.js, Razorpay (test mode), SerpApi, Frankfurter, Resend, Langfuse (self-hosted), Docker Compose, pytest, Playwright.
+**Tech stack:** Python 3.13, LangGraph 1.x, FastAPI, Pydantic v2, PostgreSQL 16 + pgvector, Redis 7, Gemini Flash (+ Groq fallback), `a2a-sdk` v1.0, Next.js + CopilotKit (AG-UI) + Tailwind/shadcn-ui, Better Auth, Razorpay (test mode), SerpApi, Frankfurter, Resend, Langfuse (self-hosted), Docker Compose, pytest, Playwright.
 
 ---
 
@@ -63,7 +63,7 @@
 
 | ID | Task | Deliverable |
 |---|---|---|
-| P2.1 | User auth | Auth.js (Google sign-in) in the UI; backend validates the session; every query filtered by `user_id` |
+| P2.1 | User auth | Better Auth (email + password) in the UI; Next.js verifies the session and calls Python with a signed user id; threads owned by their user; every query filtered by `user_id` |
 | P2.2 | Hotel Agent (module) | SerpApi Google Hotels adapter, geo search near airport coordinates (OurAirports dataset), fixtures, cache |
 | P2.3 | Price / Budget Agent | Frankfurter FX, totals in paise, total vs per-item budgets, relaxation proposals, fare-difference and refund calculation |
 | P2.4 | Multi-item graph | Trip = list of items; `Send` fan-out per leg/stay; join with reducers; supports one-way, round trip, multi-city, hotel-only, package, search-only, `fare_question` (±N days) |
@@ -155,6 +155,6 @@ Inside a phase, independent tasks (e.g. P2.2 Hotel Agent and P2.5 Razorpay) can 
 | Phase | Keys |
 |---|---|
 | 1 | Gemini API, Groq API, SerpApi |
-| 2 | + Razorpay **test** keys, Resend, Google OAuth client (Auth.js) |
+| 2 | + Razorpay **test** keys, Resend (no OAuth app needed: email + password sign-in) |
 | 3 | (none new; embeddings use the Gemini key) |
 | 4 | (none new) |

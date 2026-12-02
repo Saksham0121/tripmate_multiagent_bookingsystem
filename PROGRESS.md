@@ -3,7 +3,7 @@
 > Updated at the **end of every coding session** (RULES.md #4).
 > Newest session log entry goes on top. Task IDs refer to [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md).
 
-**Current phase:** Phase 1 ✅ complete (13/13 tasks, 7/7 exit criteria) → **next: Phase 2** (write `docs/plans/phase-2.md` first)
+**Current phase:** Phase 1 ✅ complete → **Phase 2 planned** ([docs/plans/phase-2.md](docs/plans/phase-2.md)); waiting for Razorpay test keys + Resend key
 **Mode:** demo (no real bookings, no real money)
 **Last updated:** 2026-12-02 (session 1)
 
@@ -15,7 +15,7 @@
 |---|---|---|---|---|
 | 0. Design | ✅ Done | — | — | ARCHITECTURE.md, COMPONENTS.md |
 | 1. Foundation + flight booking slice | ✅ Done | 13 / 13 | 7 / 7 | [docs/plans/phase-1.md](docs/plans/phase-1.md) |
-| 2. Full booking engine | ⏳ Not started | 0 / 11 | 0 / 6 | — |
+| 2. Full booking engine | ⏳ Not started (plan ready) | 0 / 12 | 0 / 6 | [docs/plans/phase-2.md](docs/plans/phase-2.md) |
 | 3. Memory, policy and A2A | ⏳ Not started | 0 / 11 | 0 / 6 | — |
 | 4. Hardening and interview demo | ⏳ Not started | 0 / 10 | 0 / 5 | — |
 
@@ -41,7 +41,8 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 - [x] P1.13 Tracing v1 (Langfuse Cloud, EU)
 
 ### Phase 2: Full booking engine
-- [ ] P2.1 User auth (Auth.js)
+- [ ] P2.0 Test database + fixtures
+- [ ] P2.1 User auth (Better Auth) + thread ownership
 - [ ] P2.2 Hotel Agent (SerpApi Hotels)
 - [ ] P2.3 Price / Budget Agent
 - [ ] P2.4 Multi-item graph
@@ -98,6 +99,10 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 | 2026-12-02 | Next.js 16 page renders the CopilotKit app client-only (`useSyncExternalStore` guard) | CopilotKit creates random ids during render, which Next 16 refuses to prerender |
 | 2026-12-02 | Langfuse Cloud (EU, free tier) now; self-hosted Langfuse is the production story for P4.5 | Zero setup and no extra containers for a demo with test data only; switching is a `.env` change |
 | 2026-12-02 | One Langfuse **session** per chat thread (`propagate_attributes(session_id=thread_id)` in `TracedLangGraphAgent`); LLM calls via Langfuse's traced OpenAI client, only when tracing is initialised | The run before the approval pause and the run after it are separate traces; the session joins them. Tests never send traces |
+| 2026-12-02 | **Better Auth** (email + password) instead of Auth.js | Auth.js is now maintained by the Better Auth team, who tell new projects to use Better Auth; Auth.js v5 is still beta and its middleware setup breaks on Next.js 16 |
+| 2026-12-02 | Payment confirmation = signature check + Razorpay payment fetch; webhook endpoint built and tested with signed fixtures | Razorpay can't deliver webhooks to localhost and tunnels are often blocked |
+| 2026-12-02 | Razorpay via `httpx` (4 calls), no SDK | The official SDK is synchronous `requests`; RULES #24 |
+| 2026-12-02 | Phase 2 supports flight date changes only; hotel change = cancel + rebook | Keeps scope; hotel change rarely differs from cancel + rebook |
 | 2026-12-02 | CopilotKit runtime telemetry disabled (`COPILOTKIT_TELEMETRY_DISABLED=true` in `web/.env.local`) | Privacy; nothing leaves the machine unasked |
 
 ## Blockers / open questions
@@ -134,6 +139,12 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 **Blockers:** Langfuse hosting choice.
 **Next:** decide Langfuse option → finish P1.13 → close Phase 1 → write `docs/plans/phase-2.md`.
 **Update (same day):** P1.13 done with Langfuse Cloud (EU). Verified: trip `DEMO-K4BMXJ` = 2 traces (before/after approval) in one session = the chat thread id, user `demo-user`, env `demo`; router LLM call recorded as a generation (973 input / 101 output / 351 reasoning tokens); nodes router → search → rank → approval → reprice → book visible. Exit criterion 7 ✅ → **Phase 1 complete.** Tests: 52 passed, ruff clean.
+
+### 2026-12-02: Session 2 (Phase 2 planning)
+**Done:** wrote [docs/plans/phase-2.md](docs/plans/phase-2.md) (P2.0–P2.11, interfaces, tests, review focus, exit criteria). Researched auth (→ Better Auth) and Razorpay local testing (→ signature + fetch; webhooks via signed fixtures). Updated ARCHITECTURE/COMPONENTS/DEVELOPMENT_PLAN for Better Auth.
+**Tests:** none run (planning only).
+**Blockers:** Razorpay test Key ID + Secret; Resend API key.
+**Next:** P2.0 (test DB + fixtures), then P2.2/P2.3.
 
 <!-- Template, copy for each session, newest on top:
 ### YYYY-MM-DD: Session N (Phase X)
