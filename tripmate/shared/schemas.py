@@ -98,6 +98,18 @@ class HotelOffer(BaseModel):
     description: str  # untrusted provider text: sanitised, never put in an LLM prompt (RULES.md #15)
 
 
+class BookingView(BaseModel):
+    booking_ref: str
+    kind: Literal["flight", "hotel"]
+    status: Literal["CONFIRMED", "CANCELLED", "CHANGED", "FAILED", "PENDING"]
+    title: str
+    starts_on: date
+    price: Money
+    refund: Money | None
+    item: dict          # offer snapshot (FlightOffer / HotelOffer as JSON)
+    created_at: datetime
+
+
 class FlightOffer(BaseModel):
     offer_id: str          # the only handle the LLM/UI may reference (RULES.md #12)
     item_id: str

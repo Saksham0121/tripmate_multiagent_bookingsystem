@@ -107,7 +107,7 @@ web/
 - `pricing.check_budgets(items, ranked) -> BudgetReport` with per-item `status/gap` and total `status/gap`.
 - `pricing.refund_quote(booking: BookingView, now: datetime) -> Money` using `FARE_RULES`: flight cancellation fee ₹3,000 (refund = price − fee, floor 0); hotel free until 24 h before check-in, else one night retained.
 - `pricing.change_quote(old: FlightOffer, new: FlightOffer) -> ChangeQuote(change_fee=Money ₹2,500, fare_difference: Money (signed), to_pay: Money, to_refund: Money)`.
-- [ ] Tests: USD 100.00 → INR via fixture rate, exact paise; `trip_total` flight ₹6,584 + hotel ₹2,805 = ₹9,389; package over budget only on flight → item `over`, hotel `unknown`, total `unknown` when no total budget; refund flight ₹6,584 → ₹3,584; hotel cancelled 10 h before check-in → refund total − 1 night; change to cheaper flight → `to_pay` 0 and `to_refund` = max(0, −diff − fee).
+- [ ] Tests: USD 100.00 → INR via fixture rate, exact paise; `trip_total` flight ₹6,584 + hotel ₹2,805 = ₹9,389; package over budget only on flight → item `over`, hotel `unknown`, total `unknown` when no total budget; refund flight ₹6,584 → ₹3,584; hotel cancelled 10 h before check-in → refund total − 1 night; net = fare difference + ₹2,500 fee; `to_pay` = max(0, net), `to_refund` = max(0, −net) (₹3,000 cheaper → refund ₹500; ₹1,000 cheaper → pay ₹1,500).
 
 ### P2.4 Multi-item graph
 **Interfaces:**
