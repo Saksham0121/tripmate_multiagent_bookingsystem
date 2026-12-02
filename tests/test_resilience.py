@@ -9,6 +9,7 @@ import httpx
 import pytest
 
 from tripmate.shared import resilience, serpapi_client
+from tripmate.shared.config import get_settings
 
 
 def name() -> str:
@@ -148,3 +149,15 @@ async def test_redis_down_falls_back_to_in_process(monkeypatch):
         async with b.guard():
             pass
     assert await resilience.rate_limit(name(), limit=1, window_s=60) == 0  # limits fail open without Redis
+
+
+async def test_search_cache_is_namespaced(monkeypatch):
+    """Regression: an unprefixed cache key let a test's fake 'Invalid API key' answer leak into the dev stack."""
+    keys = []
+
+    async def cache_get(k):
+        keys.append(k)
+        return {"best_flights": []}
+    monkeypatch.setattr(serpapi_client, "_cache_get", cache_get)
+    await serpapi_client.search({"q": "namespaced"}, "flight")
+    assert keys and keys[0].startswith(get_settings().redis_prefix + "serpapi:")

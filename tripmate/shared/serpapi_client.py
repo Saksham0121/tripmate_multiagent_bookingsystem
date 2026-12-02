@@ -83,7 +83,8 @@ async def search(params: dict, what: str) -> dict:
     user = scenarios.acting_user.get()
     if await scenarios.sim_breaker(user):
         return _checked(await _simulated(params, what, user), what)
-    key = "serpapi:" + hashlib.sha1(json.dumps(params, sort_keys=True).encode()).hexdigest()
+    # Namespaced like every other key: test runs and the dev stack must never read each other's cached results.
+    key = redis_client.key("serpapi", hashlib.sha1(json.dumps(params, sort_keys=True).encode()).hexdigest())
     raw = await _cache_get(key)
     if raw is not None:
         return _checked(raw, what)
