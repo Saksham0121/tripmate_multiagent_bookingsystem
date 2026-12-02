@@ -13,7 +13,7 @@ export function internalHeaders(session: Session): Record<string, string> {
 }
 
 // Session-checked proxy to a Python endpoint for the signed-in user (the browser never calls Python directly).
-export async function forward(request: Request, path: string, method: "GET" | "POST" = "GET") {
+export async function forward(request: Request, path: string, method: "GET" | "POST" | "DELETE" = "GET") {
   const session = await auth.api.getSession({ headers: request.headers });
   if (!session) return Response.json({ error: "sign in required" }, { status: 401 });
   const res = await fetch(`${API_BASE}${path}`, { method, headers: internalHeaders(session), cache: "no-store" });

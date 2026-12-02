@@ -95,11 +95,18 @@ async def test_modify_booking(setup):
 
 # --- not booking help / later phases ---
 
-@pytest.mark.parametrize("kind, status", [("out_of_scope", "out_of_scope"), ("policy_question", "unsupported"),
-                                          ("update_preferences", "unsupported")])
+@pytest.mark.parametrize("kind, status", [("out_of_scope", "out_of_scope"), ("policy_question", "unsupported")])
 async def test_polite_replies(fakes, kind, status):
     out = await show(fakes, TripRequest(request_type=kind))
     assert out["status"] == status and fakes["searches"] == []
+
+
+async def test_update_preferences(setup):
+    from tripmate.shared.schemas import Preference, PreferenceHints
+    req = TripRequest(request_type="update_preferences",
+                      preferences=[Preference(text="Aisle seats please", hints=PreferenceHints())])
+    out = await setup["say"](req)
+    assert out["status"] == "preferences_saved" and "Aisle seats please" in out["messages"][-1].content
 
 
 # --- live: the real router classifies one sample sentence per type ---

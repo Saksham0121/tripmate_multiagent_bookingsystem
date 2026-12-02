@@ -34,6 +34,20 @@ def resolve_near(text: str | None) -> tuple[float, float] | None:
     return None
 
 
+def city_of(text: str | None) -> str:
+    """Normalised city for memory metadata: "DEL airport" -> "delhi", "Calangute, Goa" -> "goa"."""
+    text = text or ""
+    iata_city = {v: k for k, v in reversed(CITY_TO_IATA.items())}  # first spelling wins ("delhi", not "new delhi")
+    for token in re.findall(r"\b[A-Z]{3}\b", text):
+        if token in iata_city:
+            return iata_city[token]
+    low = text.lower()
+    for city in sorted(CITY_TO_IATA, key=len, reverse=True):
+        if re.search(rf"\b{re.escape(city)}\b", low):
+            return iata_city[CITY_TO_IATA[city]]  # "new delhi" -> "delhi", "bangalore" -> "bengaluru"
+    return low.strip()
+
+
 def haversine_km(a: tuple[float, float], b: tuple[float, float]) -> float:
     lat1, lon1, lat2, lon2 = map(math.radians, (*a, *b))
     h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2

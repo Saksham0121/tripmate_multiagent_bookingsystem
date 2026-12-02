@@ -14,6 +14,7 @@ import {
 } from "@/components/ManageCards";
 import { MyTrips } from "@/components/MyTrips";
 import { NotificationBell } from "@/components/NotificationBell";
+import { Preferences } from "@/components/Preferences";
 import { PartialFailureCard, type PartialFailurePayload } from "@/components/PartialFailureCard";
 import { PaymentStep, type PaymentPayload } from "@/components/PaymentStep";
 
@@ -66,7 +67,7 @@ function useAsk() {
 }
 
 function Main() {
-  const [tab, setTab] = useState<"chat" | "trips">("chat");
+  const [tab, setTab] = useState<"chat" | "trips" | "prefs">("chat");
   const ask = useAsk();
   const tabClass = (t: string) =>
     `rounded-lg px-3 py-1.5 text-sm ${tab === t ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900" : "hover:bg-zinc-100 dark:hover:bg-zinc-800"}`;
@@ -78,6 +79,9 @@ function Main() {
         </button>
         <button type="button" className={tabClass("trips")} aria-pressed={tab === "trips"} onClick={() => setTab("trips")}>
           My Trips
+        </button>
+        <button type="button" className={tabClass("prefs")} aria-pressed={tab === "prefs"} onClick={() => setTab("prefs")}>
+          Preferences
         </button>
       </nav>
       <ApprovalInterrupt />
@@ -91,6 +95,7 @@ function Main() {
           }}
         />
       </div>
+      {tab === "prefs" && <Preferences />}
       {tab === "trips" && (
         <MyTrips
           onAsk={(text) => {

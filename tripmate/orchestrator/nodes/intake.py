@@ -12,7 +12,7 @@ SEARCH_ONLY = {"search_flights", "search_hotels", "fare_question"}
 BOOKING = {"book_flight", "book_round_trip", "book_multi_city", "book_hotel", "book_package"}
 READ_TRIPS = {"booking_status", "list_trips"}
 MANAGE = {"cancel_booking", "modify_booking"}
-SUPPORTED = SEARCH_ONLY | BOOKING | READ_TRIPS | MANAGE
+SUPPORTED = SEARCH_ONLY | BOOKING | READ_TRIPS | MANAGE | {"update_preferences"}
 FIELD_NAMES = {"origin": "where you're flying from", "destination": "where you're flying to",
                "depart_date": "the travel date", "near": "where you'd like to stay",
                "check_in": "the check-in date", "nights": "how many nights"}
@@ -27,7 +27,7 @@ async def route(state: TripState, config) -> dict:
             "budget_report": {}, "relaxations_applied": [], "radius_km": {}, "retry_count": 0,
             "approval_error": None, "selected": {}, "approved_total": None, "booking_key": None,
             "booking_refs": {}, "payment": None, "payment_error": None, "failed_item": None,
-            "compensation": None, "compensations_done": [], "target_booking": None, "cancel_refund": None,
+            "compensation": None, "compensations_done": [], "target_booking": None, "cancel_refund": None, "context": {},
             "status": "routed"}
 
 
@@ -39,7 +39,9 @@ def after_route(state: TripState) -> str:
         return "trips"
     if req["request_type"] in MANAGE:  # the booking supplies route/date, so no missing-field check here
         return "find_booking"
-    return "clarify" if req["missing_fields"] else "search"
+    if req["request_type"] == "update_preferences":
+        return "remember"
+    return "clarify" if req["missing_fields"] else "context"
 
 
 async def clarify(state: TripState) -> dict:

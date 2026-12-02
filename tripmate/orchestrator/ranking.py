@@ -4,7 +4,15 @@ from datetime import datetime, time
 from typing import Literal
 
 from tripmate.shared import geo
-from tripmate.shared.schemas import FlightItem, FlightOffer, HotelItem, HotelOffer, Money, TimeWindow
+from tripmate.shared.schemas import (
+    FlightItem,
+    FlightOffer,
+    HotelItem,
+    HotelOffer,
+    Money,
+    PreferenceHints,
+    TimeWindow,
+)
 
 # Local departure time, [start, end] inclusive. Code decides hours, never the LLM.
 TIME_WINDOWS: dict[str, tuple[time, time]] = {
@@ -69,3 +77,20 @@ def rank_hotels(offers: list[HotelOffer], sort_by: str) -> list[HotelOffer]:
     if sort_by == "rating":
         return sorted(offers, key=lambda h: (-(h.rating or 0), h.total.amount_minor))
     return sorted(offers, key=lambda h: (h.total.amount_minor, -(h.rating or 0)))
+
+
+def prefer_flights(offers: list[FlightOffer], hints: PreferenceHints, item: FlightItem) -> list[FlightOffer]:
+    """Soft preferences reorder (stable), never add or remove; the user's explicit constraints win (RULES.md #16)."""
+    def penalty(o: FlightOffer) -> tuple:
+        return (
+            hints.avoid_red_eye and in_window(o.departs_at, "early_morning"),
+            bool(hints.preferred_airlines) and not item.preferred_airlines and o.airline_iata not in hints.preferred_airlines,
+            hints.time_window != "any" and item.time_window == "any" and not in_window(o.departs_at, hints.time_window),
+        )
+    return sorted(offers, key=penalty)
+
+
+def prefer_hotels(offers: list[HotelOffer], hints: PreferenceHints, item: HotelItem) -> list[HotelOffer]:
+    if not hints.hotel_min_stars or item.min_stars:
+        return offers
+    return sorted(offers, key=lambda h: (h.stars or 0) < hints.hotel_min_stars)

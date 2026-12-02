@@ -97,10 +97,12 @@ CREATE TABLE IF NOT EXISTS user_memory (
     amenities             text[],
     rating                real,
     source_ref            text,
+    hints                 jsonb NOT NULL DEFAULT '{}',
     embedding             vector(768) NOT NULL,
     created_at            timestamptz NOT NULL DEFAULT now(),
     UNIQUE (user_id, kind, source_ref)
 );
+ALTER TABLE user_memory ADD COLUMN IF NOT EXISTS hints jsonb NOT NULL DEFAULT '{}';
 CREATE INDEX IF NOT EXISTS user_memory_user_idx ON user_memory (user_id, kind);
 CREATE INDEX IF NOT EXISTS user_memory_embedding_idx ON user_memory USING hnsw (embedding vector_cosine_ops);
 CREATE TABLE IF NOT EXISTS policy_chunks (

@@ -37,3 +37,27 @@ async def pool():
     p = await open_pool()
     yield p
     await p.close()
+
+
+def bag_of_words_vector(text: str) -> list[float]:
+    """Offline stand-in for the embedding API: texts sharing words get similar vectors."""
+    import hashlib
+    import math
+    import re
+    v = [0.0] * 768
+    for w in re.findall(r"[a-z0-9]+", text.lower()):
+        v[int(hashlib.md5(w.encode()).hexdigest(), 16) % 768] += 1.0
+    n = math.sqrt(sum(x * x for x in v)) or 1.0
+    return [x / n for x in v] if any(v) else [1.0] + [0.0] * 767
+
+
+@pytest.fixture(autouse=True)
+def _offline_embeddings(request, monkeypatch):
+    """Tests never call the embedding API (RULES.md #23); live tests use the real one."""
+    if request.node.get_closest_marker("live"):
+        return
+    from tripmate.shared import embeddings
+
+    async def fake(texts):
+        return [bag_of_words_vector(t) for t in texts]
+    monkeypatch.setattr(embeddings, "_call", fake)

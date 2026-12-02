@@ -19,6 +19,7 @@ from pydantic import BaseModel
 
 from tripmate.agents.booking_agent import payments, sandbox, sandbox_pay
 from tripmate.agents.notification_agent import notifier
+from tripmate.agents.preference_agent import memory
 from tripmate.orchestrator import events
 from tripmate.orchestrator.graph import build_graph
 from tripmate.shared.auth import UserContext, verify_internal
@@ -102,6 +103,19 @@ async def notifications(user: CurrentUser) -> dict:
 @app.post("/notifications/read")
 async def notifications_read(user: CurrentUser) -> dict:
     await notifier.mark_read(state["pool"], user.user_id)
+    return {"ok": True}
+
+
+@app.get("/memories")
+async def memories(user: CurrentUser) -> list[dict]:
+    """What TripMate remembers about the caller (Preferences tab). Own rows only (RULES.md #18)."""
+    return [m.model_dump(mode="json") for m in await memory.list_memories(state["pool"], user.user_id)]
+
+
+@app.delete("/memories/{memory_id}")
+async def forget(memory_id: int, user: CurrentUser) -> dict:
+    if not await memory.delete_memory(state["pool"], user.user_id, memory_id):
+        raise HTTPException(404, "not found")
     return {"ok": True}
 
 

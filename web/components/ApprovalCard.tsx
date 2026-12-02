@@ -23,6 +23,7 @@ type HotelOffer = {
   total: Money;
   amenities: string[];
   description: string;
+  reason?: string; // e.g. "4★ with Pool, like your Goa stay" (computed server-side from memory)
 };
 type ChangeQuote = { change_fee: Money; fare_difference: Money; to_pay: Money; to_refund: Money };
 type ItemBudget = { status: "within" | "over" | "unknown"; gap: Money | null; cheapest: Money | null } | null;
@@ -86,6 +87,7 @@ function OptionBody({ o }: { o: FlightOffer | HotelOffer }) {
       {o.amenities.length > 0 && (
         <span className="block text-xs text-zinc-500">{o.amenities.slice(0, 4).join(" · ")}</span>
       )}
+      {o.reason && <span className="block text-xs font-medium text-emerald-700 dark:text-emerald-400">{o.reason}</span>}
     </>
   );
 }

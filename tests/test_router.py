@@ -16,7 +16,8 @@ def out(**flight):
                 "max_stops": 0, "budget_inr": 6000, "preferred_airlines_iata": ["6E", "AI"], "cabin": "economy"}
     base.update(flight)
     return RouterOutput(request_type="book_flight", flights=[RouterFlight(**base)], hotels=[], passengers=1,
-                        total_budget_inr=None, flexible_days=0, sort_by="price", booking_ref=None, question=None)
+                        total_budget_inr=None, flexible_days=0, sort_by="price", booking_ref=None, question=None,
+                        preferences=[])
 
 
 @pytest.fixture
@@ -61,7 +62,8 @@ async def test_bad_iata_is_missing(llm_returns):
 
 async def test_out_of_scope_has_no_items(llm_returns):
     llm_returns(RouterOutput(request_type="out_of_scope", flights=[], hotels=[], passengers=1, total_budget_inr=None,
-                             flexible_days=0, sort_by="price", booking_ref=None, question="write a poem"))
+                             flexible_days=0, sort_by="price", booking_ref=None, question="write a poem",
+                             preferences=[]))
     req = await router.route("write a poem", TODAY)
     assert req.items == [] and req.missing_fields == []
 
@@ -77,7 +79,8 @@ async def test_live_router_example():
 
 
 def package(**hotel):
-    h = {"near": "DEL airport", "check_in": "2026-12-15", "nights": 1, "min_stars": None, "budget_per_night_inr": None}
+    h = {"near": "DEL airport", "check_in": "2026-12-15", "nights": 1, "min_stars": None, "budget_per_night_inr": None,
+         "like_trip": None}
     h.update(hotel)
     o = out()
     return o.model_copy(update={"request_type": "book_package", "hotels": [RouterHotel(**h)]})
@@ -130,3 +133,14 @@ async def test_live_router_package():
     hotel = next(i for i in req.items if isinstance(i, HotelItem))
     assert "DEL" in hotel.near.upper() or "DELHI" in hotel.near.upper()
     assert str(hotel.check_in) == "2026-12-15" and hotel.nights == 1 and req.missing_fields == []
+
+
+async def test_preferences_and_like_trip_pass_through(llm_returns):
+    from tripmate.orchestrator.router import RouterPreference
+    o = package(like_trip="Goa trip").model_copy(update={"preferences": [RouterPreference(
+        text="No red-eye flights", preferred_airlines_iata=["6e"], avoid_red_eye=True, time_window="any",
+        hotel_min_stars=None)]})
+    llm_returns(o)
+    req = await router.route("x", TODAY)
+    assert req.items[1].like_trip == "Goa trip"
+    assert req.preferences[0].hints.avoid_red_eye and req.preferences[0].hints.preferred_airlines == ["6E"]

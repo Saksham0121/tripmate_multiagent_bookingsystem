@@ -135,3 +135,18 @@ def test_trips_and_notifications_are_per_user(client):
     assert c.get("/notifications", headers=auth(user=bob)).json() == {"items": [], "unread": 0}
     assert c.post("/notifications/read", headers=auth(user=alice)).status_code == 200
     assert c.get("/notifications", headers=auth(user=alice)).json()["unread"] == 0
+
+
+@pytest.mark.db
+def test_memories_are_per_user(client):
+    c, api = client
+    from tripmate.agents.preference_agent import memory
+    from tripmate.shared.schemas import Preference
+    alice, bob = f"alice-{uuid.uuid4()}", f"bob-{uuid.uuid4()}"
+    c.portal.call(memory.save_preferences, api.state["pool"], alice, [Preference(text="Window seat")])
+    assert c.get("/memories").status_code == 401
+    [m] = c.get("/memories", headers=auth(user=alice)).json()
+    assert m["content"] == "Window seat" and c.get("/memories", headers=auth(user=bob)).json() == []
+    assert c.delete(f"/memories/{m['id']}", headers=auth(user=bob)).status_code == 404
+    assert c.delete(f"/memories/{m['id']}", headers=auth(user=alice)).status_code == 200
+    assert c.get("/memories", headers=auth(user=alice)).json() == []

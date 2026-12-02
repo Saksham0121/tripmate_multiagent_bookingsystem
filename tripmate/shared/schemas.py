@@ -70,6 +70,19 @@ class HotelItem(BaseModel):
 TripItem = Annotated[FlightItem | HotelItem, Field(discriminator="kind")]
 
 
+class PreferenceHints(BaseModel):
+    """The machine-usable part of a preference. Ranking uses only these (soft), never the free text."""
+    preferred_airlines: list[str] = []  # IATA
+    avoid_red_eye: bool = False
+    time_window: TimeWindow = "any"
+    hotel_min_stars: int | None = None
+
+
+class Preference(BaseModel):
+    text: str
+    hints: PreferenceHints = PreferenceHints()
+
+
 class TripRequest(BaseModel):
     request_type: RequestType
     items: list[TripItem] = []
@@ -78,6 +91,7 @@ class TripRequest(BaseModel):
     sort_by: Literal["price", "duration", "departure", "rating"] = "price"
     booking_ref: str | None = None
     question: str | None = None
+    preferences: list[Preference] = []  # update_preferences
     missing_fields: list[str] = []
 
 

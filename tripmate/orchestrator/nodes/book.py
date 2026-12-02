@@ -6,15 +6,21 @@ book -> (all booked) END
      -> compensate: cancels + refunds, each with its own idempotency key, safe to re-run after a crash.
 """
 
+import logging
+
 from langgraph.types import Command, interrupt
 from psycopg_pool import AsyncConnectionPool
 
 from tripmate.agents.booking_agent import payments, sandbox
+from tripmate.agents.preference_agent import memory
 from tripmate.agents.price_agent.pricing import ZERO, offer_price
 from tripmate.orchestrator.nodes.common import done, item_label, offer_line, offer_of, request_of
 from tripmate.orchestrator.nodes.manage import apply_change
 from tripmate.orchestrator.state import TripState
-from tripmate.shared.schemas import Money
+from tripmate.shared.embeddings import EmbeddingError
+from tripmate.shared.schemas import HotelItem, HotelOffer, Money
+
+log = logging.getLogger(__name__)
 
 
 def booking_order(state: TripState) -> list[str]:
@@ -33,6 +39,18 @@ def _sum(amounts: list[Money]) -> Money:
     return total
 
 
+async def _remember_stay(pool, state: TripState, user_id: str, item_id: str, ref: str) -> None:
+    """Trip summary for "like my X trip" later. Best effort: memory must never fail a booking."""
+    item = next(i for i in request_of(state).items if i.item_id == item_id)
+    offer = offer_of(state["selected"][item_id])
+    if pool is None or not isinstance(item, HotelItem) or not isinstance(offer, HotelOffer):
+        return
+    try:
+        await memory.save_hotel_stay(pool, user_id, ref, offer, item.near)
+    except EmbeddingError:
+        log.warning("stay %s not remembered (embeddings unavailable)", ref)
+
+
 def make_book(pool: AsyncConnectionPool):
     async def book(state: TripState, config) -> dict | Command:
         if request_of(state).request_type == "modify_booking":
@@ -49,6 +67,7 @@ def make_book(pool: AsyncConnectionPool):
             except sandbox.ProviderError as e:
                 return Command(goto="partial_failure",
                                update={"booking_refs": refs, "failed_item": {"item_id": item_id, "reason": str(e)}})
+            await _remember_stay(pool, state, user_id, item_id, refs[item_id])
         lines = [f"- **{refs[i]}** · {offer_line(offer_of(state['selected'][i]))}" for i in booking_order(state)]
         text = "Booked (DEMO, no real ticket or payment):\n\n" + "\n".join(lines)
         return {**done(state, text, "booked"), "booking_refs": refs}

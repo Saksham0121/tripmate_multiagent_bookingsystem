@@ -4,6 +4,7 @@ from langgraph.types import Send
 
 from tripmate.agents.flight_agent import serpapi as flight_agent
 from tripmate.agents.hotel_agent import serpapi_hotels as hotel_agent
+from tripmate.agents.preference_agent import memory
 from tripmate.agents.price_agent import pricing
 from tripmate.orchestrator.nodes.common import (
     ITEM,
@@ -15,9 +16,16 @@ from tripmate.orchestrator.nodes.common import (
     request_of,
     search_items,
 )
-from tripmate.orchestrator.ranking import filter_flights, filter_hotels, rank_flights, rank_hotels
+from tripmate.orchestrator.ranking import (
+    filter_flights,
+    filter_hotels,
+    prefer_flights,
+    prefer_hotels,
+    rank_flights,
+    rank_hotels,
+)
 from tripmate.orchestrator.state import TripState
-from tripmate.shared.schemas import FlightItem
+from tripmate.shared.schemas import FlightItem, PreferenceHints
 from tripmate.shared.serpapi_client import SearchError
 
 RADII_KM = [5, 10, 20]  # hotel radius around an airport: soft constraint, widened one step per relax round
@@ -43,10 +51,18 @@ def _latest(state: TripState) -> dict[str, dict]:
     return {r["item_id"]: r for r in state.get("search_results", [])}
 
 
-async def rank_items(state: TripState) -> dict:
+def make_rank(pool):
+    async def rank(state: TripState) -> dict:
+        return await rank_items(state, pool)
+    return rank
+
+
+async def rank_items(state: TripState, pool=None) -> dict:
     req = request_of(state)
     items, results = search_items(req), _latest(state)
-    ranked, relaxed, errors = {}, list(state.get("relaxations_applied", [])), []
+    ctx = state.get("context") or {}
+    hints = PreferenceHints.model_validate(ctx.get("hints") or {})
+    ranked, relaxed, errors, reasons = {}, list(state.get("relaxations_applied", [])), [], {}
     for item in items:
         res = results.get(item.item_id, {})
         if "error" in res:
@@ -63,12 +79,21 @@ async def rank_items(state: TripState) -> dict:
                 if alt_ok or (not best and alt):
                     best = alt
                     relaxed.append(f"{item.item_id}:drop_airline_preference")
+            best = prefer_flights(best, hints, item)
         else:
             radius = state.get("radius_km", {}).get(item.item_id, RADII_KM[0])
-            best = rank_hotels(filter_hotels(offers, item, radius_km=radius), req.sort_by)
+            best = prefer_hotels(rank_hotels(filter_hotels(offers, item, radius_km=radius), req.sort_by), hints, item)
+            ref = (ctx.get("like") or {}).get(item.item_id)
+            if ref and pool is not None:  # "like my Goa trip": reference attributes + similarity (COMPONENTS §2)
+                pairs = await memory.rank_like(pool, best, memory.Memory.model_validate(ref))
+                best = [h for h, _ in pairs]
+                reasons.update({h.offer_id: r for h, r in pairs})
         ranked[item.item_id] = best
     report = pricing.check_budgets(items, ranked, req.total_budget, req.passengers)
-    return {"ranked": {k: [o.model_dump(mode="json") for o in v] for k, v in ranked.items()},
+    def dump(o):
+        d = o.model_dump(mode="json")
+        return {**d, "reason": reasons[o.offer_id]} if o.offer_id in reasons else d
+    return {"ranked": {k: [dump(o) for o in v] for k, v in ranked.items()},
             "budget_report": report.model_dump(mode="json"), "relaxations_applied": list(dict.fromkeys(relaxed)),
             "errors": errors}
 

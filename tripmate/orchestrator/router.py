@@ -7,7 +7,16 @@ from typing import Literal
 from pydantic import BaseModel
 
 from tripmate.shared.llm import structured_call
-from tripmate.shared.schemas import FlightItem, HotelItem, Money, RequestType, TimeWindow, TripRequest
+from tripmate.shared.schemas import (
+    FlightItem,
+    HotelItem,
+    Money,
+    Preference,
+    PreferenceHints,
+    RequestType,
+    TimeWindow,
+    TripRequest,
+)
 
 NEEDS_FLIGHTS = {"search_flights", "book_flight", "book_round_trip", "book_multi_city", "fare_question",
                  "book_package"}
@@ -34,6 +43,15 @@ class RouterHotel(BaseModel):
     nights: int | None
     min_stars: int | None
     budget_per_night_inr: int | None
+    like_trip: str | None
+
+
+class RouterPreference(BaseModel):
+    text: str
+    preferred_airlines_iata: list[str]
+    avoid_red_eye: bool
+    time_window: TimeWindow
+    hotel_min_stars: int | None
 
 
 class RouterOutput(BaseModel):
@@ -46,6 +64,7 @@ class RouterOutput(BaseModel):
     sort_by: Literal["price", "duration", "departure", "rating"]
     booking_ref: str | None
     question: str | None
+    preferences: list[RouterPreference]
 
 
 SYSTEM = """You turn a traveller's messages into structured fields for TripMate, a flight and hotel booking assistant.
@@ -74,7 +93,11 @@ Rules:
 - cancel_booking / modify_booking / booking_status: describe the booking the user means with what they said, e.g.
   "my Delhi hotel" -> hotels [{{near: "Delhi"}}], "my flight to Delhi" -> flights [{{destination_iata: "DEL"}}].
   For modify_booking put the NEW date in flights[0].depart_date. Leave everything else null.
-- Put the user's question in `question` for policy_question / out_of_scope, else null."""
+- Put the user's question in `question` for policy_question / out_of_scope, else null.
+- hotels[].like_trip: when the user wants a hotel "like my X trip/stay", the short reference, e.g. "Goa trip".
+- preferences: only for update_preferences ("from now on…", "I always prefer…"): one entry per preference with the
+  user's words in `text` and the matching fields (airlines as IATA, avoid_red_eye for "no red-eye / overnight
+  flights", time_window, hotel_min_stars); else an empty list."""
 
 
 def _date(s: str | None) -> date | None:
@@ -97,6 +120,7 @@ def _hotel(i: int, h: RouterHotel) -> HotelItem:
     return HotelItem(
         item_id=f"stay{i}", near=h.near, check_in=_date(h.check_in), nights=h.nights or 0, min_stars=h.min_stars,
         budget_per_night=Money.from_rupees(h.budget_per_night_inr) if h.budget_per_night_inr else None,
+        like_trip=h.like_trip,
     )
 
 
@@ -139,6 +163,9 @@ async def route(text: str, today: date) -> TripRequest:
         sort_by=out.sort_by,
         booking_ref=out.booking_ref,
         question=out.question,
+        preferences=[Preference(text=p.text, hints=PreferenceHints(
+            preferred_airlines=[a.upper() for a in p.preferred_airlines_iata], avoid_red_eye=p.avoid_red_eye,
+            time_window=p.time_window, hotel_min_stars=p.hotel_min_stars)) for p in out.preferences if p.text],
     )
     req.missing_fields = missing_fields(req, today)
     return req
