@@ -1,8 +1,9 @@
 """Deterministic filtering, ranking and budget checks. No LLM here (RULES.md #11)."""
 
-from datetime import datetime, time
+from datetime import date, datetime, time
 from typing import Literal
 
+from tripmate.agents.policy_agent.policy import METRO, PolicyRules
 from tripmate.shared import geo
 from tripmate.shared.schemas import (
     FlightItem,
@@ -94,3 +95,44 @@ def prefer_hotels(offers: list[HotelOffer], hints: PreferenceHints, item: HotelI
     if not hints.hotel_min_stars or item.min_stars:
         return offers
     return sorted(offers, key=lambda h: (h.stars or 0) < hints.hotel_min_stars)
+
+
+# --- Company policy: applied BEFORE the user's constraints, preferences and price, and never relaxed (RULES.md #16).
+
+def apply_policy_flights(offers: list[FlightOffer], rules: PolicyRules, today: date) -> tuple[list[FlightOffer], list[str]]:
+    kept, airlines, too_soon = [], {}, False
+    for o in offers:
+        if rules.allowed_airlines and o.airline_iata not in rules.allowed_airlines:
+            airlines.setdefault(o.airline, o.airline_iata)
+        elif rules.min_advance_days is not None and (o.departs_at.date() - today).days < rules.min_advance_days:
+            too_soon = True
+        else:
+            kept.append(o)
+    notes = [f"{name} ({code}) flights removed: not an approved airline ({rules.cite('allowed_airlines')})"
+             for name, code in airlines.items()]
+    if too_soon:
+        notes.append(f"Flights departing within {rules.min_advance_days} days removed: book at least "
+                     f"{rules.min_advance_days} days ahead ({rules.cite('min_advance_days')})")
+    return kept, notes
+
+
+def hotel_cap(rules: PolicyRules, item: HotelItem) -> Money | None:
+    return rules.hotel_cap_metro if geo.city_of(item.near) in METRO else rules.hotel_cap_other
+
+
+def apply_policy_hotels(offers: list[HotelOffer], rules: PolicyRules, item: HotelItem) -> tuple[list[HotelOffer], list[str]]:
+    cap = hotel_cap(rules, item)
+    if cap is None:
+        return offers, []
+    kept = [h for h in offers if h.price_per_night.amount_minor <= cap.amount_minor]
+    dropped = len(offers) - len(kept)
+    return kept, ([f"{dropped} hotel(s) above {cap.display()}/night removed ({rules.cite('hotel_cap')})"] if dropped else [])
+
+
+def apply_policy_cabin(item: FlightItem, rules: PolicyRules) -> tuple[FlightItem, str | None]:
+    order = ["economy", "premium_economy", "business", "first"]
+    if rules.max_cabin and order.index(item.cabin) > order.index(rules.max_cabin):
+        note = (f"Searched {rules.max_cabin.replace('_', ' ')} instead of {item.cabin.replace('_', ' ')} "
+                f"({rules.cite('max_cabin')})")
+        return item.model_copy(update={"cabin": rules.max_cabin}), note
+    return item, None

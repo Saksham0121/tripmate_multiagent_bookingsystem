@@ -61,3 +61,18 @@ def _offline_embeddings(request, monkeypatch):
     async def fake(texts):
         return [bag_of_words_vector(t) for t in texts]
     monkeypatch.setattr(embeddings, "_call", fake)
+
+
+@pytest.fixture(autouse=True)
+def _offline_policy(request, monkeypatch):
+    """Policy rules come from a fixed extraction of the demo policy (no LLM in tests)."""
+    if request.node.get_closest_marker("live"):
+        return
+    from tripmate.agents.policy_agent import policy
+
+    async def fake_extract(doc, sections):
+        return policy.ExtractedRules(
+            allowed_airlines_iata=["6E", "AI"], allowed_airlines_section="2.1", max_cabin="economy",
+            max_cabin_section="2.2", hotel_cap_metro_inr=6000, hotel_cap_other_inr=4000, hotel_cap_section="3.2",
+            min_advance_days=3, min_advance_section="2.3")
+    monkeypatch.setattr(policy, "_extract", fake_extract)

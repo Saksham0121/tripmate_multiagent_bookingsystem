@@ -12,7 +12,7 @@ SEARCH_ONLY = {"search_flights", "search_hotels", "fare_question"}
 BOOKING = {"book_flight", "book_round_trip", "book_multi_city", "book_hotel", "book_package"}
 READ_TRIPS = {"booking_status", "list_trips"}
 MANAGE = {"cancel_booking", "modify_booking"}
-SUPPORTED = SEARCH_ONLY | BOOKING | READ_TRIPS | MANAGE | {"update_preferences"}
+SUPPORTED = SEARCH_ONLY | BOOKING | READ_TRIPS | MANAGE | {"update_preferences", "policy_question"}
 FIELD_NAMES = {"origin": "where you're flying from", "destination": "where you're flying to",
                "depart_date": "the travel date", "near": "where you'd like to stay",
                "check_in": "the check-in date", "nights": "how many nights"}
@@ -27,7 +27,7 @@ async def route(state: TripState, config) -> dict:
             "budget_report": {}, "relaxations_applied": [], "radius_km": {}, "retry_count": 0,
             "approval_error": None, "selected": {}, "approved_total": None, "booking_key": None,
             "booking_refs": {}, "payment": None, "payment_error": None, "failed_item": None,
-            "compensation": None, "compensations_done": [], "target_booking": None, "cancel_refund": None, "context": {},
+            "compensation": None, "compensations_done": [], "target_booking": None, "cancel_refund": None, "context": {}, "policy_notes": [],
             "status": "routed"}
 
 
@@ -41,6 +41,8 @@ def after_route(state: TripState) -> str:
         return "find_booking"
     if req["request_type"] == "update_preferences":
         return "remember"
+    if req["request_type"] == "policy_question":
+        return "policy_answer"
     return "clarify" if req["missing_fields"] else "context"
 
 
@@ -55,5 +57,6 @@ async def unsupported(state: TripState) -> dict:
     if state["request"]["request_type"] == "out_of_scope":
         return done(state, "I can help with booking flights and hotels. Where would you like to go?", "out_of_scope")
     return done(state, "That kind of request is coming in a later version of TripMate. Right now I can search and "
-                       "book flights (one-way, round trip, multi-city) and hotels, compare dates, and show, change or "
-                       "cancel your bookings.", "unsupported")
+                       "book flights (one-way, round trip, multi-city) and hotels, compare dates, show, change or "
+                       "cancel your bookings, remember your preferences and answer travel-policy questions.",
+                "unsupported")

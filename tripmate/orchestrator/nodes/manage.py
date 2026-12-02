@@ -13,7 +13,7 @@ from datetime import date, datetime
 
 from langchain_core.messages import AIMessage
 from langgraph.graph import END
-from langgraph.types import Command, Send, interrupt
+from langgraph.types import Command, interrupt
 from psycopg_pool import AsyncConnectionPool
 
 from tripmate.agents.booking_agent import payments, sandbox
@@ -143,8 +143,8 @@ def make_find_booking(pool: AsyncConnectionPool):
                 "unsupported")})
         new_req = req.model_copy(update={"items": [item], "passengers": passengers_of(target),
                                         "missing_fields": []})
-        return Command(goto=[Send("search_item", {"item": item.model_dump(mode="json")})],
-                       update={**update, "request": new_req.model_dump(mode="json")})
+        # Through `context`, so company policy applies to the new flight too.
+        return Command(goto="context", update={**update, "request": new_req.model_dump(mode="json")})
     return find_booking
 
 

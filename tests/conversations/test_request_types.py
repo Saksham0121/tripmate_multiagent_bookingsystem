@@ -95,7 +95,7 @@ async def test_modify_booking(setup):
 
 # --- not booking help / later phases ---
 
-@pytest.mark.parametrize("kind, status", [("out_of_scope", "out_of_scope"), ("policy_question", "unsupported")])
+@pytest.mark.parametrize("kind, status", [("out_of_scope", "out_of_scope")])
 async def test_polite_replies(fakes, kind, status):
     out = await show(fakes, TripRequest(request_type=kind))
     assert out["status"] == status and fakes["searches"] == []
@@ -107,6 +107,16 @@ async def test_update_preferences(setup):
                       preferences=[Preference(text="Aisle seats please", hints=PreferenceHints())])
     out = await setup["say"](req)
     assert out["status"] == "preferences_saved" and "Aisle seats please" in out["messages"][-1].content
+
+
+async def test_policy_question(setup, monkeypatch):
+    from tripmate.agents.policy_agent import policy
+
+    async def fake_answer(question, chunks):
+        return policy.PolicyAnswer(covered=True, answer="Domestic flights are economy only.", section_ids=["2.2"])
+    monkeypatch.setattr(policy, "_answer", fake_answer)
+    out = await setup["say"](TripRequest(request_type="policy_question", question="Can I fly business class?"))
+    assert out["status"] == "policy_answered" and "§2.2" in out["messages"][-1].content
 
 
 # --- live: the real router classifies one sample sentence per type ---

@@ -28,6 +28,7 @@ def build_graph(checkpointer, pool: AsyncConnectionPool):
     g.add_node("unsupported", intake.unsupported)
     g.add_node("context", context.make_context(pool), destinations=("search_item", END))
     g.add_node("remember", info.make_remember(pool))
+    g.add_node("policy_answer", info.make_policy_answer(pool))
     g.add_node("search_item", search.search_item)
     g.add_node("rank", search.make_rank(pool))
     g.add_node("relax", search.relax)
@@ -40,15 +41,15 @@ def build_graph(checkpointer, pool: AsyncConnectionPool):
     g.add_node("partial_failure", partial_failure, destinations=("compensate",))
     g.add_node("compensate", make_compensate(pool))
     g.add_node("trips", manage.make_trips(pool))
-    g.add_node("find_booking", manage.make_find_booking(pool), destinations=("cancel_booking", "search_item", END))
+    g.add_node("find_booking", manage.make_find_booking(pool), destinations=("cancel_booking", "context", END))
     g.add_node("cancel_booking", manage.make_cancel_booking(pool))
 
     g.add_edge(START, "router")
     g.add_conditional_edges("router", _after_router, ["clarify", "unsupported", "context", "trips", "find_booking",
-                                                      "remember"])
+                                                      "remember", "policy_answer"])
     g.add_edge("search_item", "rank")
     g.add_conditional_edges("rank", search.after_rank, ["relax", "no_results", "show_results", "approval"])
     g.add_edge("relax", "rank")
-    for n in ("clarify", "unsupported", "no_results", "show_results", "compensate", "trips", "cancel_booking", "remember"):
+    for n in ("clarify", "unsupported", "no_results", "show_results", "compensate", "trips", "cancel_booking", "remember", "policy_answer"):
         g.add_edge(n, END)
     return g.compile(checkpointer=checkpointer)

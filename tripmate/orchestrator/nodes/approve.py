@@ -39,6 +39,7 @@ def _card(state: TripState) -> dict:
         "total_status": report.get("total_status", "unknown"),
         "total_gap": report.get("total_gap"),
         "relaxations_applied": state.get("relaxations_applied", []),
+        "policy_notes": state.get("policy_notes", []),
         "error": state.get("approval_error"),
         "message": "Pick one option per item and approve to book (demo).",
     }

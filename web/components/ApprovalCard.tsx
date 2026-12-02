@@ -44,6 +44,7 @@ export type ApprovalPayload = {
   total_status: "within" | "over" | "unknown";
   total_gap: Money | null;
   error: string | null;
+  policy_notes?: string[]; // what company policy removed or changed, with the section it comes from
   // Present when this card changes an existing flight: what each option costs or refunds (computed server-side).
   change: { booking: { booking_ref: string; title: string; starts_on: string }; quotes: Record<string, ChangeQuote> } | null;
 };
@@ -127,6 +128,14 @@ export function ApprovalCard({
         <p role="alert" className="mb-3 rounded bg-red-50 p-2 text-sm text-red-800">
           {payload.error}
         </p>
+      )}
+
+      {payload.policy_notes && payload.policy_notes.length > 0 && (
+        <ul className="mb-3 list-disc rounded bg-sky-50 p-2 pl-6 text-sm text-sky-900 dark:bg-sky-950 dark:text-sky-200">
+          {payload.policy_notes.map((n) => (
+            <li key={n}>{n}</li>
+          ))}
+        </ul>
       )}
 
       {payload.items.map((item) => (

@@ -37,11 +37,12 @@ class TripState(TypedDict, total=False):
     failed_item: dict | None            # {item_id, reason} when a provider rejected a booking
     compensation: Literal["keep_booked", "cancel_all"] | None
     compensations_done: list[str]
-    context: dict                       # {hints: PreferenceHints, like: {item_id: Memory}} from memory (P3.2)
+    context: dict                       # {hints, like, policy: PolicyRules, notes} built before search (P3.2/P3.3)
+    policy_notes: list[str]             # what company policy removed or changed, with citations (P3.4)
     target_booking: dict | None         # BookingView being cancelled / changed (P2.8)
     cancel_refund: dict | None          # Money quoted to the user for that cancellation
     status: Literal[
         "routed", "needs_info", "out_of_scope", "unsupported", "search_failed", "no_results", "results_shown",
         "awaiting_approval", "cancelled", "booked", "partially_booked", "refunded",
-        "trips_shown", "not_found", "preferences_saved", "booking_cancelled", "changed", "change_failed",
+        "trips_shown", "not_found", "preferences_saved", "policy_answered", "booking_cancelled", "changed", "change_failed",
     ]

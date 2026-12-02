@@ -4,6 +4,7 @@ from langgraph.types import Send
 
 from tripmate.agents.flight_agent import serpapi as flight_agent
 from tripmate.agents.hotel_agent import serpapi_hotels as hotel_agent
+from tripmate.agents.policy_agent import policy
 from tripmate.agents.preference_agent import memory
 from tripmate.agents.price_agent import pricing
 from tripmate.orchestrator.nodes.common import (
@@ -17,6 +18,8 @@ from tripmate.orchestrator.nodes.common import (
     search_items,
 )
 from tripmate.orchestrator.ranking import (
+    apply_policy_flights,
+    apply_policy_hotels,
     filter_flights,
     filter_hotels,
     prefer_flights,
@@ -62,12 +65,18 @@ async def rank_items(state: TripState, pool=None) -> dict:
     items, results = search_items(req), _latest(state)
     ctx = state.get("context") or {}
     hints = PreferenceHints.model_validate(ctx.get("hints") or {})
+    rules = policy.PolicyRules.model_validate(ctx["policy"]) if ctx.get("policy") else None
+    notes = list(ctx.get("notes") or [])
     ranked, relaxed, errors, reasons = {}, list(state.get("relaxations_applied", [])), [], {}
     for item in items:
         res = results.get(item.item_id, {})
         if "error" in res:
             errors.append(f"{item.item_id}: {res['error']}")
         offers = [offer_of(o) for o in res.get("offers", [])]
+        if rules:  # policy before the user's constraints, preferences and price; never relaxed (RULES.md #16)
+            offers, removed = (apply_policy_flights(offers, rules, policy.today()) if isinstance(item, FlightItem)
+                               else apply_policy_hotels(offers, rules, item))
+            notes += removed
         if isinstance(item, FlightItem):
             best = rank_flights(filter_flights(offers, item), req.sort_by)
             price = (lambda o: pricing.offer_price(o, req.passengers))
@@ -95,7 +104,7 @@ async def rank_items(state: TripState, pool=None) -> dict:
         return {**d, "reason": reasons[o.offer_id]} if o.offer_id in reasons else d
     return {"ranked": {k: [dump(o) for o in v] for k, v in ranked.items()},
             "budget_report": report.model_dump(mode="json"), "relaxations_applied": list(dict.fromkeys(relaxed)),
-            "errors": errors}
+            "errors": errors, "policy_notes": list(dict.fromkeys(notes))}
 
 
 def _relaxable(state: TripState) -> list[str]:
@@ -133,7 +142,12 @@ async def no_results(state: TripState) -> dict:
                     "search_failed")
     labels = ", ".join("flights" if k.startswith("leg") else "hotels" for k in empty)
     return done(state, f"I couldn't find {labels} matching all your requirements. Could you relax something "
-                       "(time of day, stops, star rating or area)?", "no_results")
+                       f"(time of day, stops, star rating or area)?{_policy_text(state)}", "no_results")
+
+
+def _policy_text(state: TripState) -> str:
+    notes = state.get("policy_notes") or []
+    return ("\n\nCompany travel policy:\n" + "\n".join(f"- {n}" for n in notes)) if notes else ""
 
 
 def _results_text(state: TripState) -> str:
@@ -156,5 +170,5 @@ def _results_text(state: TripState) -> str:
 
 
 async def show_results(state: TripState) -> dict:
-    return done(state, _results_text(state), "results_shown")
+    return done(state, _results_text(state) + _policy_text(state), "results_shown")
 
