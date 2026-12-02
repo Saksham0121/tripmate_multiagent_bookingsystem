@@ -150,3 +150,11 @@ def test_memories_are_per_user(client):
     assert c.delete(f"/memories/{m['id']}", headers=auth(user=bob)).status_code == 404
     assert c.delete(f"/memories/{m['id']}", headers=auth(user=alice)).status_code == 200
     assert c.get("/memories", headers=auth(user=alice)).json() == []
+
+
+@pytest.mark.db
+def test_per_user_run_limit_returns_429_with_retry_after(client, monkeypatch):
+    c, api = client
+    monkeypatch.setattr(api.settings, "user_runs_per_min", 0)  # every run is over the limit
+    r = c.post("/agent", json=run_input(str(uuid.uuid4())), headers=auth(user=f"limit-{uuid.uuid4()}"))
+    assert r.status_code == 429 and int(r.headers["retry-after"]) >= 1

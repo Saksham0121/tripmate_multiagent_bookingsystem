@@ -43,7 +43,7 @@ async def test_search_uses_fetch_and_parses(monkeypatch):
         return FIXTURE
     monkeypatch.setattr(client, "_fetch", fake_fetch)
     monkeypatch.setattr(client, "_cache_get", lambda k: _none())
-    monkeypatch.setattr(client, "_cache_set", lambda k, v: _none())
+    monkeypatch.setattr(client, "_cache_set", lambda k, v, ttl=0: _none())
     assert len(await serpapi.search_flights(ITEM)) == 58
 
 

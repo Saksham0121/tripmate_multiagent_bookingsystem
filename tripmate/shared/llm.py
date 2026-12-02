@@ -10,7 +10,7 @@ from functools import cache
 import openai
 from pydantic import BaseModel
 
-from tripmate.shared import metrics
+from tripmate.shared import metrics, resilience
 from tripmate.shared.config import get_settings
 from tripmate.shared.tracing import openai_client_cls
 
@@ -18,6 +18,9 @@ log = logging.getLogger(__name__)
 
 GROQ_URL = "https://api.groq.com/openai/v1"
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
+
+
+RPM = {"groq": 25, "gemini": 8}  # free-tier requests per minute, shared by every process (P4.3)
 
 
 class LLMUnavailableError(RuntimeError):
@@ -57,13 +60,19 @@ async def structured_call[T: BaseModel](model_cls: type[T], system: str, user: s
     errors = []
     for call, model in _providers():
         provider = "groq" if model == get_settings().llm_primary_model else "gemini"
+        if await resilience.rate_limit(f"llm-{provider}", RPM[provider], 60):  # over our share: next provider now
+            await metrics.inc("llm_calls_total", provider=provider, outcome="rate_limited_local")
+            errors.append(f"{model}: local rate limit")
+            continue
         try:
-            async with metrics.timed("provider_latency_ms", provider=provider):
+            async with resilience.breaker(f"llm-{provider}").guard(), metrics.timed("provider_latency_ms",
+                                                                                     provider=provider):
                 out = await call(model_cls, system, user, model)
             await metrics.inc("llm_calls_total", provider=provider, outcome="ok")
             return out
         except Exception as e:  # noqa: BLE001 - provider down, rate-limited or invalid output: try the next one
-            outcome = "rate_limited" if isinstance(e, openai.RateLimitError) else "error"
+            outcome = ("breaker_open" if isinstance(e, resilience.BreakerOpen)
+                       else "rate_limited" if isinstance(e, openai.RateLimitError) else "error")
             await metrics.inc("llm_calls_total", provider=provider, outcome=outcome)
             log.warning("LLM %s failed: %s", model, e)
             errors.append(f"{model}: {e}")

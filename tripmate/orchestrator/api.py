@@ -21,6 +21,7 @@ from tripmate.agents.hotel_agent import adk_agent as adk_hotel
 from tripmate.orchestrator import events
 from tripmate.orchestrator.agents import directory
 from tripmate.orchestrator.graph import build_graph
+from tripmate.shared import resilience
 from tripmate.shared.auth import UserContext, verify_internal
 from tripmate.shared.config import UnsafeConfigError, assert_safe_mode, get_settings
 from tripmate.shared.db import open_pool
@@ -77,6 +78,8 @@ async def health() -> dict:
 
 @app.post("/agent")
 async def run_agent(input_data: RunAgentInput, request: Request, user: CurrentUser):
+    if retry := await resilience.rate_limit(f"user-runs:{user.user_id}", settings.user_runs_per_min, 60):
+        raise HTTPException(429, "too many requests, slow down", headers={"Retry-After": str(max(1, int(retry)))})
     snap = await state["graph"].aget_state({"configurable": {"thread_id": input_data.thread_id}})
     owner = (snap.values or {}).get("owner_id")
     if owner and owner != user.user_id:  # review focus 1: never run or resume someone else's thread
