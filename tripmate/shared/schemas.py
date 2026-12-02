@@ -81,6 +81,23 @@ class TripRequest(BaseModel):
     missing_fields: list[str] = []
 
 
+class HotelOffer(BaseModel):
+    offer_id: str
+    item_id: str
+    provider: Literal["serpapi", "sandbox"]
+    name: str
+    kind: Literal["hotel", "vacation_rental"]
+    stars: int | None
+    rating: float | None
+    price_per_night: Money
+    total: Money
+    lat: float | None
+    lon: float | None
+    distance_km: float | None
+    amenities: list[str]
+    description: str  # untrusted provider text: sanitised, never put in an LLM prompt (RULES.md #15)
+
+
 class FlightOffer(BaseModel):
     offer_id: str          # the only handle the LLM/UI may reference (RULES.md #12)
     item_id: str

@@ -3,7 +3,7 @@
 from datetime import datetime, time
 from typing import Literal
 
-from tripmate.shared.schemas import FlightItem, FlightOffer, Money, TimeWindow
+from tripmate.shared.schemas import FlightItem, FlightOffer, HotelItem, HotelOffer, Money, TimeWindow
 
 # Local departure time, [start, end] inclusive. Code decides hours, never the LLM.
 TIME_WINDOWS: dict[str, tuple[time, time]] = {
@@ -51,3 +51,18 @@ def budget_check(ranked: list[FlightOffer], budget: Money | None) -> tuple[Budge
     if cheapest <= budget.amount_minor:
         return "within", None
     return "over", Money(amount_minor=cheapest - budget.amount_minor, currency=budget.currency)
+
+
+def filter_hotels(offers: list[HotelOffer], item: HotelItem, *, radius_km: float) -> list[HotelOffer]:
+    """Stars the user asked for are hard; the radius around an airport is soft (widened by the relax step)."""
+    return [
+        h for h in offers
+        if (item.min_stars is None or (h.stars or 0) >= item.min_stars)
+        and (h.distance_km is None or h.distance_km <= radius_km)
+    ]
+
+
+def rank_hotels(offers: list[HotelOffer], sort_by: str) -> list[HotelOffer]:
+    if sort_by == "rating":
+        return sorted(offers, key=lambda h: (-(h.rating or 0), h.total.amount_minor))
+    return sorted(offers, key=lambda h: (h.total.amount_minor, -(h.rating or 0)))

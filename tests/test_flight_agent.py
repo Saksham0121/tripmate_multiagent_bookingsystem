@@ -6,6 +6,7 @@ import httpx
 import pytest
 
 from tripmate.agents.flight_agent import serpapi
+from tripmate.shared import serpapi_client as client
 from tripmate.shared.schemas import FlightItem, Money
 
 FIXTURE = json.loads((Path(__file__).parent / "fixtures/serpapi/flights_bom_del_2026-12-15.json").read_text())
@@ -33,24 +34,24 @@ def test_offer_ids_are_stable():
 
 
 def test_params_map_nonstop():
-    p = serpapi.build_params(ITEM, "k")
+    p = serpapi.build_params(ITEM)
     assert p["stops"] == 1 and p["type"] == 2 and p["outbound_date"] == "2026-12-15" and p["currency"] == "INR"
 
 
 async def test_search_uses_fetch_and_parses(monkeypatch):
     async def fake_fetch(params):
         return FIXTURE
-    monkeypatch.setattr(serpapi, "_fetch", fake_fetch)
-    monkeypatch.setattr(serpapi, "_cache_get", lambda k: _none())
-    monkeypatch.setattr(serpapi, "_cache_set", lambda k, v: _none())
+    monkeypatch.setattr(client, "_fetch", fake_fetch)
+    monkeypatch.setattr(client, "_cache_get", lambda k: _none())
+    monkeypatch.setattr(client, "_cache_set", lambda k, v: _none())
     assert len(await serpapi.search_flights(ITEM)) == 58
 
 
 async def test_provider_error_becomes_search_error(monkeypatch):
     async def boom(params):
         raise httpx.ReadTimeout("slow")
-    monkeypatch.setattr(serpapi, "_fetch", boom)
-    monkeypatch.setattr(serpapi, "_cache_get", lambda k: _none())
+    monkeypatch.setattr(client, "_fetch", boom)
+    monkeypatch.setattr(client, "_cache_get", lambda k: _none())
     with pytest.raises(serpapi.SearchError):
         await serpapi.search_flights(ITEM)
 
@@ -58,8 +59,8 @@ async def test_provider_error_becomes_search_error(monkeypatch):
 async def test_serpapi_error_field_becomes_search_error(monkeypatch):
     async def err(params):
         return {"error": "Invalid API key"}
-    monkeypatch.setattr(serpapi, "_fetch", err)
-    monkeypatch.setattr(serpapi, "_cache_get", lambda k: _none())
+    monkeypatch.setattr(client, "_fetch", err)
+    monkeypatch.setattr(client, "_cache_get", lambda k: _none())
     with pytest.raises(serpapi.SearchError):
         await serpapi.search_flights(ITEM)
 
