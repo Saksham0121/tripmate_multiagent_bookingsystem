@@ -3,17 +3,17 @@
 > Updated at the **end of every coding session** (RULES.md #4).
 > Newest session log entry goes on top. Task IDs refer to [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md).
 
-**Current phase:** Phase 3 ✅ done; Phase 4 ([docs/plans/phase-4.md](docs/plans/phase-4.md)) go-ahead given, starting with P4.5
+**Current phase:** Phase 4 🔨 in progress ([docs/plans/phase-4.md](docs/plans/phase-4.md)): P4.5, P4.3, P4.4 done; P4.1/P4.2 partly done
 **Mode:** demo (no real bookings, no real money)
-**Last updated:** 2026-12-02 (session 11)
+**Last updated:** 2026-12-02 (session 12)
 
 ---
 
 ## Resume here (read first in a new session)
 
-**Where we are:** Phases 1–3 done and on `main` (`7c84cbf`). Phase 4 is **planned only** ([docs/plans/phase-4.md](docs/plans/phase-4.md)) on branch `phase-4` (`97842f3`, not pushed). **Owner gave the go-ahead for Phase 4 development on 2026-12-02**: begin with P4.5 (baseline at go-ahead: 233 offline tests passing, ruff clean).
+**Where we are:** Phases 1–3 done and on `main` (`7c84cbf`). Phase 4 in progress on branch `phase-4` (not pushed): P4.5 observability, P4.3 resilience, P4.4 admin demo panel committed; P4.1/P4.2 core guards committed (red-team corpus + conversation no-invented-id check still to do). Order for the rest: finish P4.1/P4.2 → P4.8 → P4.7 → P4.6 → P4.9 → P4.10. Nothing verified yet in the browser or in a rebuilt Docker stack (the running compose stack still has Phase 3 code).
 
-**Owner inputs still needed:** `ADMIN_EMAILS` (demo panel), the Part 4 text of the interview question (P4.10). Optional: Razorpay test keys; rotate keys pasted in chat earlier.
+**Owner inputs still needed:** the Part 4 text of the interview question (P4.10). Optional: Razorpay test keys; rotate keys pasted in chat earlier.
 
 **Git workflow the owner uses:** one branch per phase (`phase-N`), one commit per task (message `feat(pX.Y): …` + `Co-Authored-By` line), PROGRESS.md updated before the last commit of a session. When a phase is done and the owner says "push to main": `git fetch`, check fast-forward, scan `git log -p origin/main..HEAD` for keys/passwords, then `git branch -f main <phase-branch> && git push origin main`. Never push without being asked.
 
@@ -22,7 +22,8 @@
 - Dev: `make api` (8765, all agents in-process over real A2A) + `make web` (3007). In the Claude desktop app use the `.claude/launch.json` configs `tripmate-api` / `tripmate-web`; the API has no `--reload`, so restart it after Python changes.
 - Separate agents: `make agents` (8801–8807) + API with `AGENT_CARD_URLS=…` (see README).
 - Full Docker stack: `docker compose --profile stack up -d --build --wait` (api, 7 agents, web on the same ports 8765/3007). Stop with `docker compose --profile stack down`. **It may still be running from session 10/11**: stop it before `make api`/`make web`, or they clash on 8765/3007. Next.js allows only one `next dev` per folder.
-- Demo switches today: `POST /demo/fail-next {"kind":"hotel"}` and `POST /demo/ask-next` (internal token + any user headers); P4.4 replaces them.
+- Demo switches: admin panel at `/admin` (web) → `GET/POST /admin/scenarios[/{id}]`, `/admin/audit`, `/admin/metrics` (Python). Admins = `ADMIN_EMAILS` (set to Alice, `alice@tripmate.test`, in `.env` and `web/.env.local`). `/demo/*` is gone. Switches are per user, one-shot, 10 min TTL, demo mode only.
+- Shared state across processes lives in Redis under `REDIS_PREFIX` (`tm:`; tests use `test:`): metrics, circuit breakers, rate limits, scenario switches.
 
 **Test accounts** (local only, credentials in git-ignored `web/.env.local`): `TEST_USER_A_*` = Alice, `TEST_USER_B_*` = Bob (isolation checks), `TEST_USER_C_*` = the owner's real email (Resend delivers there; use only when an email must really arrive). Use Alice for browser demos.
 
@@ -46,7 +47,7 @@
 | 1. Foundation + flight booking slice | ✅ Done | 13 / 13 | 7 / 7 | [docs/plans/phase-1.md](docs/plans/phase-1.md) |
 | 2. Full booking engine | ✅ Done | 12 / 12 | 6 / 6 | [docs/plans/phase-2.md](docs/plans/phase-2.md) |
 | 3. Memory, policy and A2A | ✅ Done | 11 / 11 | 6 / 6 | [docs/plans/phase-3.md](docs/plans/phase-3.md) |
-| 4. Hardening and interview demo | ⏳ Not started (plan written) | 0 / 10 | 0 / 5 | [docs/plans/phase-4.md](docs/plans/phase-4.md) |
+| 4. Hardening and interview demo | 🔨 In progress | 3 / 10 | 0 / 5 | [docs/plans/phase-4.md](docs/plans/phase-4.md) |
 
 Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 
@@ -97,11 +98,11 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 - [x] P3.11 Compose update
 
 ### Phase 4: Hardening and interview demo
-- [ ] P4.1 Prompt-injection defence
-- [ ] P4.2 Hallucination guards
-- [ ] P4.3 Resilience
-- [ ] P4.4 Scenario switches
-- [ ] P4.5 Observability
+- [ ] P4.1 Prompt-injection defence (partial: `check_untrusted`, hotel text flagged + dropped, prompt escaping, router validation; red-team corpus to do)
+- [ ] P4.2 Hallucination guards (partial: policy answers' numbers checked → regenerate once → quote the section; conversation no-invented-id check to do)
+- [x] P4.3 Resilience
+- [x] P4.4 Scenario switches
+- [x] P4.5 Observability
 - [ ] P4.6 Load test
 - [ ] P4.7 Security review
 - [ ] P4.8 Crash/recovery drills
@@ -137,6 +138,13 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 | 2026-12-02 | One shared SerpApi client (fetch + cache + errors) for flights and hotels | Avoid duplicating the same 40 lines |
 | 2026-12-02 | Change quote: net = fare difference + ₹2,500 fee; pay max(0, net), refund max(0, −net) | Corrects the plan's rule, which said a slightly cheaper flight costs nothing to change |
 | 2026-12-02 | Every booking state change writes its outbox event in the same DB transaction; event id = uuid5(type + idempotency key) | No booking without notification, no duplicate events on retry |
+| 2026-12-02 | Metrics, breakers, rate limits and scenario switches live in Redis (prefix `REDIS_PREFIX`), best-effort (never break a request) | Agents run in separate containers; in-process state would be wrong per container |
+| 2026-12-02 | Circuit breakers on SerpApi, Groq, Gemini, embeddings, Resend; **never** on booking/payment calls | A breaker on a write could hide a half-done booking; writes go through the saga instead |
+| 2026-12-02 | Identical concurrent searches coalesce (one leader calls SerpApi, followers read the cache); failures cached 5 s | 1 rps provider limit; avoids a thundering herd on the same route |
+| 2026-12-02 | Scenario switches are armed for the admin only (user from the token `sub` via `acting_user`), one-shot, 10 min TTL, audited with a user hash; 404 in live mode | A demo never touches another user's trip (review focus 5) |
+| 2026-12-02 | `ADMIN_EMAILS=alice@tripmate.test` (test account) | Owner's own email stays out of config; Alice is the demo account |
+| 2026-12-02 | Flagged hotel descriptions are dropped (empty), flagged names kept but truncated | The name is needed to book; the description is decoration |
+| 2026-12-02 | Policy answers: every number must appear in the retrieved sections, else regenerate once, else quote the section | A wrong cap/number in a policy answer is the worst hallucination here |
 | 2026-12-02 | **Simulated payment gateway** replaces Razorpay test mode for now (`PAYMENT_PROVIDER=sandbox`) | Owner couldn't get Razorpay test keys. The simulator keeps the real contract: order + unique receipt, checkout returning id + HMAC signature, server-side verify + fetch, auto-capture, idempotent refunds, signed webhooks with dedupe. Live mode refuses the simulator |
 | 2026-12-02 | Demo checkout collects no card/UPI details, only method + outcome | RULES #10; nothing card-like should exist anywhere in the demo |
 | 2026-12-02 | `create_order` runs before the payment `interrupt()` | The node re-runs on resume; safe because one order per booking key (receipt) |
@@ -196,6 +204,13 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 ---
 
 ## Session log
+
+### 2026-12-02: Session 12 (Phase 4: P4.5, P4.3, P4.4, P4.1/P4.2 core)
+**Done:** P4.5 observability (`dcce256`): Redis metrics (counters + latency histograms), JSON logs with trace/thread/user hash, PII redaction in logs and Langfuse. P4.3 resilience (`c098450`): Redis circuit breakers, provider + per-user rate limits (`/agent` 429), coalesced searches. P4.4 admin demo panel (`aa29a98`): 6 scenario switches, `/admin` API + page, audit, `/demo/*` removed. P4.1/P4.2 core: `guards.check_untrusted`/`escape_for_prompt`/`numbers_supported`, escaped previous-request context in intake, router drops fake booking refs and out-of-range picks, policy answer number check.
+**Tests:** `uv run pytest -q` → 281 passed, 20 deselected (live), ~13 s; ruff clean. Not checked: admin panel in the browser, rebuilt Docker stack.
+**Decisions:** see Decisions table (Redis shared state, breakers never on writes, per-admin switches, `ADMIN_EMAILS`=Alice, policy number check).
+**Blockers:** Part 4 text (P4.10).
+**Next:** P4.1 red-team corpus (`tests/redteam/`), P4.2 conversation no-invented-id check, then P4.8 → P4.7 → P4.6 → P4.9.
 
 ### 2026-12-02: Session 1 (Phase 1)
 **Done:** P1.1–P1.12 (repo, compose, config + demo guard, schemas, LLM client, router, SerpApi flight adapter + cache, ranking/budget, LangGraph orchestrator with approval interrupt + reprice + Postgres checkpoints, sandbox booking ledger, FastAPI AG-UI endpoint, Next.js + CopilotKit UI). P1.13 code hook only.
