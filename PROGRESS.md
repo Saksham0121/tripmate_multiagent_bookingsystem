@@ -3,9 +3,9 @@
 > Updated at the **end of every coding session** (RULES.md #4).
 > Newest session log entry goes on top. Task IDs refer to [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md).
 
-**Current phase:** Phase 2 🔨 in progress (5/12 tasks) — next needs Razorpay test keys (P2.5); P2.1 auth can go first
+**Current phase:** Phase 2 🔨 in progress (6/12 tasks) — payments run on a simulated gateway; next: P2.7 saga, P2.1 auth
 **Mode:** demo (no real bookings, no real money)
-**Last updated:** 2026-12-02 (session 3)
+**Last updated:** 2026-12-02 (session 4)
 
 ---
 
@@ -15,7 +15,7 @@
 |---|---|---|---|---|
 | 0. Design | ✅ Done | — | — | ARCHITECTURE.md, COMPONENTS.md |
 | 1. Foundation + flight booking slice | ✅ Done | 13 / 13 | 7 / 7 | [docs/plans/phase-1.md](docs/plans/phase-1.md) |
-| 2. Full booking engine | 🔨 In progress | 5 / 12 | 0 / 6 | [docs/plans/phase-2.md](docs/plans/phase-2.md) |
+| 2. Full booking engine | 🔨 In progress | 6 / 12 | 1 / 6 | [docs/plans/phase-2.md](docs/plans/phase-2.md) |
 | 3. Memory, policy and A2A | ⏳ Not started | 0 / 11 | 0 / 6 | — |
 | 4. Hardening and interview demo | ⏳ Not started | 0 / 10 | 0 / 5 | — |
 
@@ -46,7 +46,7 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 - [x] P2.2 Hotel Agent (SerpApi Hotels)
 - [x] P2.3 Price / Budget Agent
 - [x] P2.4 Multi-item graph
-- [ ] P2.5 Razorpay test payments
+- [x] P2.5 Payments (simulated gateway; Razorpay adapter later)
 - [x] P2.6 Booking Agent (hotels, change, cancel)
 - [ ] P2.7 Saga + reprice
 - [ ] P2.8 Manage bookings paths
@@ -108,6 +108,9 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 | 2026-12-02 | One shared SerpApi client (fetch + cache + errors) for flights and hotels | Avoid duplicating the same 40 lines |
 | 2026-12-02 | Change quote: net = fare difference + ₹2,500 fee; pay max(0, net), refund max(0, −net) | Corrects the plan's rule, which said a slightly cheaper flight costs nothing to change |
 | 2026-12-02 | Every booking state change writes its outbox event in the same DB transaction; event id = uuid5(type + idempotency key) | No booking without notification, no duplicate events on retry |
+| 2026-12-02 | **Simulated payment gateway** replaces Razorpay test mode for now (`PAYMENT_PROVIDER=sandbox`) | Owner couldn't get Razorpay test keys. The simulator keeps the real contract: order + unique receipt, checkout returning id + HMAC signature, server-side verify + fetch, auto-capture, idempotent refunds, signed webhooks with dedupe. Live mode refuses the simulator |
+| 2026-12-02 | Demo checkout collects no card/UPI details, only method + outcome | RULES #10; nothing card-like should exist anywhere in the demo |
+| 2026-12-02 | `create_order` runs before the payment `interrupt()` | The node re-runs on resume; safe because one order per booking key (receipt) |
 | 2026-12-02 | CopilotKit runtime telemetry disabled (`COPILOTKIT_TELEMETRY_DISABLED=true` in `web/.env.local`) | Privacy; nothing leaves the machine unasked |
 
 ## Blockers / open questions
@@ -123,7 +126,7 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 - [x] Tests use their own `tripmate_test` database (P2.0). Old test rows from Phase 1 (user `u1`) remain in the dev DB; harmless, delete if wanted.
 - About 8 of 250 SerpApi searches used this month (5 fixtures + live UI runs; repeats hit the Redis cache).
 - [x] Resend key works. Domain `sakshamsahu.me` shows verification **failed** in Resend, so emails send from Resend's test sender to the account owner's address only.
-- [ ] **Razorpay test keys** (Key ID `rzp_test_…` + Secret): owner will provide later. Blocks P2.5, the payment part of P2.7/P2.8, and the payment exit criterion.
+- [x] Razorpay test keys unavailable → owner asked to simulate. Built a simulated gateway (P2.5). Optional later: add a Razorpay test-mode adapter when keys exist (nothing else changes).
 - Keys are stored only in `.env` (permissions 600, git-ignored). Rotate them later since they were pasted into chat.
 
 ---
@@ -160,6 +163,13 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 **Found by tests:** listings without GPS were treated as "near"; fixed. Plan's change-fee rule was wrong; fixed.
 **Blockers:** Razorpay test keys.
 **Next:** P2.1 (Better Auth + thread ownership) — doesn't need Razorpay; then P2.5 when keys arrive.
+
+### 2026-12-02: Session 4 (Phase 2, payments)
+**Done:** P2.5 as a simulated payment gateway: gateway module + tables, TripMate payment ledger (orders, verification, refunds, webhook receiver), payment step in the graph (crash-safe), demo checkout in the UI with success/failure, `/sandbox-pay/checkout` + `/webhooks/payments` endpoints.
+**Tests:** `uv run pytest -q` → 116 passed. New: 14 payment tests (tampered signature/order/amount/failed status rejected, idempotent order/refund, refund cap, webhook signature + dedupe, live mode refuses simulator) and graph tests (forged payment books nothing, cancel at payment, declined then retry on the same order, **crash after capture → resume books once with one order**).
+**Verified in browser:** full interview sentence → approve → demo checkout ₹7,267 → "Simulate failed payment" shows the decline → pay with UPI → flight `DEMO-1GXAJ9` + hotel `DEMO-9S5QVU`. DB: 1 order, failed card attempt + captured UPI payment, ledger CAPTURED, 1 signed `payment.captured` webhook recorded.
+**Exit criteria:** "full example → payment → flight + hotel" ✅ except notification/email (P2.9).
+**Next:** P2.7 saga (partial failure → ask → refund via the gateway), then P2.1 auth.
 
 <!-- Template, copy for each session, newest on top:
 ### YYYY-MM-DD: Session N (Phase X)

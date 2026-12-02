@@ -4,6 +4,7 @@ import { CopilotChat, CopilotKit, useInterrupt } from "@copilotkit/react-core/v2
 import "@copilotkit/react-core/v2/styles.css";
 import { useSyncExternalStore } from "react";
 import { ApprovalCard, type ApprovalPayload } from "@/components/ApprovalCard";
+import { PaymentStep, type PaymentPayload } from "@/components/PaymentStep";
 
 const noop = () => () => {};
 
@@ -11,16 +12,22 @@ function ApprovalInterrupt() {
   useInterrupt({
     render: ({ interrupt, resolve, cancel }) => {
       // The LangGraph interrupt payload travels in metadata.langgraph.raw (ag-ui-langgraph mapping).
-      const payload = (interrupt?.metadata as { langgraph?: { raw?: ApprovalPayload } } | undefined)?.langgraph?.raw;
-      if (!payload || payload.type !== "approve_trip") return <></>;
-      return (
-        <ApprovalCard
-          key={interrupt?.id}
-          payload={payload}
-          onApprove={(selections) => resolve({ action: "approve", selections })}
-          onCancel={() => cancel()}
-        />
-      );
+      const payload = (interrupt?.metadata as { langgraph?: { raw?: ApprovalPayload | PaymentPayload } } | undefined)
+        ?.langgraph?.raw;
+      if (payload?.type === "approve_trip") {
+        return (
+          <ApprovalCard
+            key={interrupt?.id}
+            payload={payload}
+            onApprove={(selections) => resolve({ action: "approve", selections })}
+            onCancel={() => cancel()}
+          />
+        );
+      }
+      if (payload?.type === "payment") {
+        return <PaymentStep key={interrupt?.id} payload={payload} onResult={(r) => resolve(r)} onCancel={() => cancel()} />;
+      }
+      return <></>;
     },
   });
   return null;

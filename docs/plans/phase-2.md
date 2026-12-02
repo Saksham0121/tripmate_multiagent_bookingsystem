@@ -117,7 +117,9 @@ web/
 - Routes: `search_flights|search_hotels|fare_question` → `show_results`; `book_*` → `approval`.
 - [ ] Tests (InMemorySaver, fixtures): package example → one approval with `leg1` (5 flights) and `stay1` (5 hotels) and total; round trip → `leg1` BOM→DEL, `leg2` DEL→BOM; hotel with no results at 5 km → relaxed to 10 km, `retry_count == 1`; still none at 20 km → `no_results`, `retry_count == 2` (loop bounded); fare question ±1 → table of 3 dates with cheapest per date; one item's search fails → other items still shown, error noted.
 
-### P2.5 Razorpay test payments
+### P2.5 Payments — built as a simulated gateway (Razorpay keys unavailable)
+> **As built (2026-12-02):** `agents/booking_agent/sandbox_pay.py` (gateway simulator with its own `gw_*` tables) + `agents/booking_agent/payments.py` (TripMate side: `create_order`, `confirm_payment`, `refund`, `handle_webhook`, `payment_for`) + `orchestrator/nodes/pay.py`. Same contract as below; field names are gateway-neutral (`payment_id`, `order_id`, `signature`). A `razorpay.py` adapter is still to do once test keys exist.
+
 **Interfaces:** `razorpay.py`:
 - `async create_order(amount: Money, receipt: str, notes: dict) -> dict` (POST `/v1/orders`; reuse existing order for the same receipt from the `payments` table)
 - `async fetch_payment(payment_id) -> dict`, `async capture(payment_id, amount) -> dict`, `async refund(payment_id, amount: Money, idem_key) -> dict`

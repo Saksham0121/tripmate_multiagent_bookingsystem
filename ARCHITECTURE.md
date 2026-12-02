@@ -46,7 +46,7 @@ For now TripMate runs in **demo mode** (`TRIPMATE_MODE=demo`). Every step of eve
 | Flight search | **SerpApi Google Flights**: real airlines, schedules and prices (IndiGo, Air India, BOM→DEL) | ✅ real data |
 | Hotel search | **SerpApi Google Hotels** (`engine=google_hotels`): real hotels near DEL airport, real prices | ✅ real data |
 | Currency | Frankfurter: real reference rates | ✅ real data |
-| Payment | **Razorpay test mode** (`rzp_test_` keys): real Checkout window, real order → payment → signature check → webhook → refund flow. Test cards / test UPI only; no money moves | ⚠️ real flow, fake money |
+| Payment | **Simulated payment gateway** (`PAYMENT_PROVIDER=sandbox`), built because Razorpay test keys weren't available: same flow as Razorpay Standard Checkout — order with unique receipt → demo checkout (UPI/Card, success or failure, no card details collected) → `payment_id` + HMAC signature → server verifies signature and fetches the payment (order, amount, status) → signed webhook (deduped) → idempotent refunds. A Razorpay test-mode adapter can replace it with the same contract | ⚠️ simulated, no money |
 | Flight & hotel booking | **TripMate Sandbox Provider**: our own simulated airline/hotel booking service behind the same adapter as a real provider. Holds the offer, confirms, issues a `DEMO-XXXXXX` PNR / confirmation number, supports change, cancel and refund with realistic fare rules | ⚠️ simulated |
 | Email | Resend, subject prefixed **[DEMO]** | ✅ real email, marked demo |
 

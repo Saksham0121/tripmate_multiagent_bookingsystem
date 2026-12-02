@@ -2,11 +2,14 @@
 
 import logging
 from contextlib import asynccontextmanager
+from typing import Literal
 
 from ag_ui_langgraph import add_langgraph_fastapi_endpoint
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Request
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+from pydantic import BaseModel
 
+from tripmate.agents.booking_agent import payments, sandbox_pay
 from tripmate.orchestrator.graph import build_graph
 from tripmate.shared.config import assert_safe_mode, get_settings
 from tripmate.shared.db import open_pool
@@ -30,9 +33,9 @@ async def lifespan(app: FastAPI):
         app,
         TracedLangGraphAgent(
             name="tripmate",
-            description="Searches and books flights (demo mode: no real tickets or payments).",
+            description="Searches and books flights and hotels (demo mode: no real tickets or payments).",
             graph=build_graph(checkpointer, pool),
-            # shortcut: single demo user until Auth.js lands in P2.1
+            # shortcut: single demo user until Better Auth lands in P2.1
             config={"recursion_limit": 25, "configurable": {"user_id": "demo-user"},
                     "callbacks": init_tracing()},
             emit_raw_events=False,
@@ -53,3 +56,34 @@ async def health() -> dict:
     async with state["pool"].connection() as conn:
         await conn.execute("SELECT 1")
     return {"status": "ok", "mode": settings.tripmate_mode}
+
+
+class CheckoutIn(BaseModel):
+    order_id: str
+    method: Literal["card", "upi"]
+    outcome: Literal["success", "failure"]
+
+
+@app.post("/sandbox-pay/checkout")
+async def sandbox_checkout(body: CheckoutIn) -> dict:
+    """The simulated gateway's checkout (stands in for Razorpay's servers). Demo mode only."""
+    if settings.payment_provider != "sandbox" or settings.tripmate_mode != "demo":
+        raise HTTPException(404)
+    try:
+        res = await sandbox_pay.checkout(state["pool"], body.order_id, body.method, body.outcome)
+    except sandbox_pay.GatewayError as e:
+        raise HTTPException(400, str(e)) from e
+    if "signature" in res:
+        sandbox_pay.emit_webhook("payment.captured", {"payment_id": res["payment_id"], "order_id": res["order_id"]})
+    return res
+
+
+@app.post("/webhooks/payments")
+async def payment_webhook(request: Request) -> dict:
+    body = await request.body()  # raw bytes: the signature covers them exactly
+    try:
+        result = await payments.handle_webhook(state["pool"], body, request.headers.get("x-webhook-signature", ""),
+                                               request.headers.get("x-webhook-event-id", ""))
+    except payments.InvalidSignature as e:
+        raise HTTPException(400, "invalid signature") from e
+    return {"status": result}
