@@ -1,11 +1,12 @@
 """Orchestrator graph wiring.
 
-router -> clarify | unsupported | remember | context (preferences, "like my X trip") -> [Send: search_item per item] -> rank -> relax (bounded) | no_results
-       | show_results | approval (interrupt) -> reprice -> payment (interrupt) -> book
-       -> partial_failure (interrupt) -> compensate
-       | trips (status / list)
-       | find_booking -> choose (interrupt) -> cancel_booking (interrupt) | search_item (flight date change, then the
-         same rank -> approval -> reprice -> payment -> book path; book applies the change)
+router -> clarify | unsupported | remember | policy_answer | trips
+       | context (policy rules, preferences, "like my X trip") -> [Send: search_item per item] -> rank (policy first)
+         -> relax (bounded) | no_results | show_results | approval (interrupt) -> reprice -> payment (interrupt)
+         -> book -> partial_failure (interrupt) -> compensate
+       | find_booking -> choose (interrupt) -> cancel_booking (interrupt) | context (flight date change, then the same
+         search -> approval -> payment -> book path; book applies the change)
+Every finished reply -> next_request -> router while a multi-intent message has sub-requests left (max 3).
 """
 
 from langgraph.graph import END, START, StateGraph
@@ -37,7 +38,8 @@ def build_graph(checkpointer, pool: AsyncConnectionPool):
     g.add_node("approval", approve.approval, destinations=("reprice", "approval", END))
     g.add_node("reprice", approve.reprice, destinations=("payment", "approval"))
     g.add_node("payment", make_payment(pool), destinations=("book", "payment", END))
-    g.add_node("book", make_book(pool), destinations=("partial_failure", END))
+    g.add_node("book", make_book(pool), destinations=("partial_failure", "next_request", END))
+    g.add_node("next_request", intake.next_request)
     g.add_node("partial_failure", partial_failure, destinations=("compensate",))
     g.add_node("compensate", make_compensate(pool))
     g.add_node("trips", manage.make_trips(pool))
@@ -45,11 +47,14 @@ def build_graph(checkpointer, pool: AsyncConnectionPool):
     g.add_node("cancel_booking", manage.make_cancel_booking(pool))
 
     g.add_edge(START, "router")
-    g.add_conditional_edges("router", _after_router, ["clarify", "unsupported", "context", "trips", "find_booking",
-                                                      "remember", "policy_answer"])
+    g.add_conditional_edges("router", _after_router, {n: n for n in (
+        "clarify", "unsupported", "context", "trips", "find_booking", "remember", "policy_answer")} | {"end": END})
     g.add_edge("search_item", "rank")
     g.add_conditional_edges("rank", search.after_rank, ["relax", "no_results", "show_results", "approval"])
     g.add_edge("relax", "rank")
-    for n in ("clarify", "unsupported", "no_results", "show_results", "compensate", "trips", "cancel_booking", "remember", "policy_answer"):
-        g.add_edge(n, END)
+    g.add_edge("clarify", END)
+    g.add_edge("next_request", "router")
+    for n in ("unsupported", "no_results", "show_results", "compensate", "trips", "cancel_booking", "remember",
+              "policy_answer"):
+        g.add_conditional_edges(n, intake.after_done, {"next_request": "next_request", "end": END})
     return g.compile(checkpointer=checkpointer)

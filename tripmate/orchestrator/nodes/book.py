@@ -8,12 +8,14 @@ book -> (all booked) END
 
 import logging
 
+from langgraph.graph import END
 from langgraph.types import Command, interrupt
 from psycopg_pool import AsyncConnectionPool
 
 from tripmate.agents.booking_agent import payments, sandbox
 from tripmate.agents.preference_agent import memory
 from tripmate.agents.price_agent.pricing import ZERO, offer_price
+from tripmate.orchestrator.nodes import intake
 from tripmate.orchestrator.nodes.common import done, item_label, offer_line, offer_of, request_of
 from tripmate.orchestrator.nodes.manage import apply_change
 from tripmate.orchestrator.state import TripState
@@ -70,7 +72,9 @@ def make_book(pool: AsyncConnectionPool):
             await _remember_stay(pool, state, user_id, item_id, refs[item_id])
         lines = [f"- **{refs[i]}** · {offer_line(offer_of(state['selected'][i]))}" for i in booking_order(state)]
         text = "Booked (DEMO, no real ticket or payment):\n\n" + "\n".join(lines)
-        return {**done(state, text, "booked"), "booking_refs": refs}
+        update = {**done(state, text, "booked"), "booking_refs": refs}
+        nxt = intake.after_done({**state, **update})  # multi-intent: next sub-request, if any
+        return Command(goto=END if nxt == "end" else nxt, update=update)
     return book
 
 

@@ -17,7 +17,7 @@ def out(**flight):
     base.update(flight)
     return RouterOutput(request_type="book_flight", flights=[RouterFlight(**base)], hotels=[], passengers=1,
                         total_budget_inr=None, flexible_days=0, sort_by="price", booking_ref=None, question=None,
-                        preferences=[])
+                        preferences=[], sub_requests=[], pick_option=None)
 
 
 @pytest.fixture
@@ -63,7 +63,7 @@ async def test_bad_iata_is_missing(llm_returns):
 async def test_out_of_scope_has_no_items(llm_returns):
     llm_returns(RouterOutput(request_type="out_of_scope", flights=[], hotels=[], passengers=1, total_budget_inr=None,
                              flexible_days=0, sort_by="price", booking_ref=None, question="write a poem",
-                             preferences=[]))
+                             preferences=[], sub_requests=[], pick_option=None))
     req = await router.route("write a poem", TODAY)
     assert req.items == [] and req.missing_fields == []
 

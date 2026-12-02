@@ -1,11 +1,12 @@
 """Router, clarifying questions and polite refusals."""
 
+import json
 from datetime import date
 
 from langchain_core.messages import AIMessage, HumanMessage
 
 from tripmate.orchestrator import router
-from tripmate.orchestrator.nodes.common import done
+from tripmate.orchestrator.nodes.common import MAX_OPTIONS, done, offer_line, offer_of
 from tripmate.orchestrator.state import RESET, TripState
 
 SEARCH_ONLY = {"search_flights", "search_hotels", "fare_question"}
@@ -18,12 +19,56 @@ FIELD_NAMES = {"origin": "where you're flying from", "destination": "where you'r
                "check_in": "the check-in date", "nights": "how many nights"}
 
 
+MAX_INTENTS = 3  # sub-requests per message (bounded, RULES.md #25)
+
+
+def _previous(state: TripState) -> str:
+    """Context for follow-ups: the last request and the options shown, as delimited data (never instructions)."""
+    prev = state.get("request")
+    if not prev:
+        return ""
+    out = f"<previous_request>{json.dumps({k: prev.get(k) for k in ('request_type', 'items', 'passengers')})}"
+    out += "</previous_request>\n"
+    shown = _shown(state)
+    if shown:
+        lines = "\n".join(f"{n}. {offer_line(offer_of(o))}" for n, o in enumerate(shown, 1))
+        out += f"<options_shown>\n{lines}\n</options_shown>\n"
+    return out
+
+
+def _shown(state: TripState) -> list[dict]:
+    prev, ranked = state.get("request") or {}, state.get("ranked") or {}
+    first = (prev.get("items") or [{}])[0].get("item_id")
+    return (ranked.get(first) or [])[:MAX_OPTIONS]
+
+
 async def route(state: TripState, config) -> dict:
-    human = [m.content for m in state["messages"][state.get("turn_start", 0):] if isinstance(m, HumanMessage)]
-    text = "\n".join(f"Message {i}: {t}" for i, t in enumerate(human, 1))
-    req = await router.route(text, date.today())
+    forced, pending, notes = state.get("forced_text"), list(state.get("pending_requests") or []), []
+    if forced:
+        req = await router.route(f"Message 1: {forced}", date.today())
+    else:
+        human = [m.content for m in state["messages"][state.get("turn_start", 0):] if isinstance(m, HumanMessage)]
+        text = _previous(state) + "\n".join(f"Message {i}: {t}" for i, t in enumerate(human, 1))
+        req = await router.route(text, date.today())
+        pending = []  # a new message replaces anything left over from an earlier one
+        if len(req.sub_requests) > 1:
+            subs = req.sub_requests
+            pending, dropped = subs[1:MAX_INTENTS], subs[MAX_INTENTS:]
+            note = "I'll do these one at a time: " + "; ".join(f"{n}. {s}" for n, s in enumerate(subs[:MAX_INTENTS], 1))
+            if dropped:
+                note += f". I can do up to {MAX_INTENTS} things per message, so I skipped: {'; '.join(dropped)}"
+            notes.append(AIMessage(note + "."))
+            req = await router.route(f"Message 1: {subs[0]}", date.today())
+    preselect = {}
+    if req.pick_option is not None and req.items:  # "the second one": code maps the number to a shown offer
+        shown = _shown(state)
+        if not 1 <= req.pick_option <= len(shown):
+            return {"messages": [*notes, AIMessage(f"I showed {len(shown)} option(s). Which number would you like?")],
+                    "status": "needs_info", "pending_requests": pending, "forced_text": None}
+        preselect = {req.items[0].item_id: shown[req.pick_option - 1]["offer_id"]}
     owner = state.get("owner_id") or config["configurable"].get("user_id")  # first run claims the thread
-    return {"owner_id": owner, "request": req.model_dump(mode="json"), "search_results": RESET, "ranked": {}, "errors": [],
+    return {"messages": notes, "pending_requests": pending, "forced_text": None, "preselect": preselect,
+            "owner_id": owner, "request": req.model_dump(mode="json"), "search_results": RESET, "ranked": {}, "errors": [],
             "budget_report": {}, "relaxations_applied": [], "radius_km": {}, "retry_count": 0,
             "approval_error": None, "selected": {}, "approved_total": None, "booking_key": None,
             "booking_refs": {}, "payment": None, "payment_error": None, "failed_item": None,
@@ -32,6 +77,8 @@ async def route(state: TripState, config) -> dict:
 
 
 def after_route(state: TripState) -> str:
+    if state.get("status") == "needs_info":  # route asked a question itself (e.g. an out-of-range pick)
+        return "end"
     req = state["request"]
     if req["request_type"] not in SUPPORTED:
         return "unsupported"
@@ -60,3 +107,18 @@ async def unsupported(state: TripState) -> dict:
                        "book flights (one-way, round trip, multi-city) and hotels, compare dates, show, change or "
                        "cancel your bookings, remember your preferences and answer travel-policy questions.",
                 "unsupported")
+
+
+FINISHED = {"out_of_scope", "unsupported", "search_failed", "no_results", "results_shown", "cancelled", "booked",
+            "partially_booked", "refunded", "trips_shown", "not_found", "booking_cancelled", "changed",
+            "change_failed", "preferences_saved", "policy_answered"}
+
+
+def after_done(state: TripState) -> str:
+    """After a finished reply: run the next sub-request of a multi-intent message, if any."""
+    return "next_request" if state.get("pending_requests") and state.get("status") in FINISHED else "end"
+
+
+async def next_request(state: TripState) -> dict:
+    pending = list(state["pending_requests"])
+    return {"forced_text": pending[0], "pending_requests": pending[1:]}

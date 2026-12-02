@@ -18,6 +18,9 @@ def merge_results(old: list[dict] | None, new: list[dict] | dict) -> list[dict]:
 class TripState(TypedDict, total=False):
     messages: Annotated[list[AnyMessage], add_messages]
     turn_start: int                     # index of the first message of the current request
+    pending_requests: list[str]         # multi-intent: sub-requests still to run, in order (P3.10)
+    forced_text: str | None             # the sub-request the router should read next instead of the chat
+    preselect: dict[str, str]           # item_id -> offer_id the user picked by number ("the second one")
     owner_id: str                       # user who started this thread (P2.1)
     request: dict                       # TripRequest
     search_results: Annotated[list[dict], merge_results]  # {item_id, kind, offers | error}

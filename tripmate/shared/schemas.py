@@ -92,6 +92,8 @@ class TripRequest(BaseModel):
     booking_ref: str | None = None
     question: str | None = None
     preferences: list[Preference] = []  # update_preferences
+    sub_requests: list[str] = []        # multi-intent: each a self-contained sentence, in order (P3.10)
+    pick_option: int | None = None      # follow-up "the second one" -> 2 (code maps it to an offer id)
     missing_fields: list[str] = []
 
 

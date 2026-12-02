@@ -13,6 +13,14 @@ from tripmate.orchestrator.nodes.manage import quote_for
 from tripmate.orchestrator.state import TripState
 
 
+def _options(state: TripState, item_id: str) -> list[dict]:
+    """Top options for an item; an option the user picked by number ("the second one") comes first."""
+    offers = state["ranked"][item_id]
+    pick = (state.get("preselect") or {}).get(item_id)
+    chosen = [o for o in offers if o["offer_id"] == pick]
+    return (chosen + [o for o in offers if o["offer_id"] != pick])[:MAX_OPTIONS]
+
+
 def _card(state: TripState) -> dict:
     req = request_of(state)
     report = state.get("budget_report") or {}
@@ -20,7 +28,7 @@ def _card(state: TripState) -> dict:
         "item_id": i.item_id,
         "kind": i.kind,
         "label": item_label(i),
-        "options": state["ranked"][i.item_id][:MAX_OPTIONS],
+        "options": _options(state, i.item_id),
         "budget": report.get("items", {}).get(i.item_id),
         "item_budget": (i.budget if i.kind == "flight" else i.budget_per_night) and
         (i.budget if i.kind == "flight" else i.budget_per_night).model_dump(),
@@ -54,8 +62,8 @@ async def approval(state: TripState, config) -> Command:
                                          "status": "cancelled"})
     picks = decision.get("selections") or {}
     selected = {}
-    for item_id, offers in state["ranked"].items():
-        chosen = next((o for o in offers[:MAX_OPTIONS] if o["offer_id"] == picks.get(item_id)), None)
+    for item_id in state["ranked"]:
+        chosen = next((o for o in _options(state, item_id) if o["offer_id"] == picks.get(item_id)), None)
         if chosen is None:  # never trust an id the client sends (RULES.md #12)
             return Command(goto="approval", update={"approval_error": "Please pick one listed option for each item."})
         selected[item_id] = chosen
