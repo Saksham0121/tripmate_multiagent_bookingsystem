@@ -13,6 +13,9 @@ os.environ["AGENT_JWT_SECRET"] = "test-agent-jwt-secret-0123456789abcdef"
 os.environ["AGENT_CARD_URLS"] = ""  # every agent in-process over real A2A (ASGI)
 os.environ["RUN_EVENT_WORKER"] = "false"  # tests drive the relay/consumer themselves (never the dev stream)
 os.environ["RESEND_API_KEY"] = ""  # tests never send email
+os.environ["REDIS_PREFIX"] = "test:"  # never mix with the dev stack's metrics/limits/switches
+os.environ["ADMIN_EMAILS"] = "admin@tripmate.test"
+os.environ["PROVIDER_MODE"] = "real"
 
 from tripmate.shared.config import get_settings
 from tripmate.shared.db import open_pool

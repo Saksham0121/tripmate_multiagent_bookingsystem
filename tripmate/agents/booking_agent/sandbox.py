@@ -14,6 +14,7 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
 from tripmate.agents.price_agent.pricing import offer_price
+from tripmate.shared import metrics
 from tripmate.shared.config import get_settings
 from tripmate.shared.schemas import BookingView, FlightOffer, HotelOffer, Money
 from tripmate.shared.tracing import inject_trace_headers
@@ -87,7 +88,8 @@ async def confirm(pool: AsyncConnectionPool, offer: FlightOffer | HotelOffer, us
         row = await (await conn.execute(
             "SELECT booking_ref, status FROM bookings WHERE idempotency_key=%s FOR UPDATE", (idempotency_key,)
         )).fetchone()
-        if row["status"] == "PENDING":
+        transitioned = row["status"] == "PENDING"
+        if transitioned:
             if kind in FAIL_NEXT:
                 FAIL_NEXT.discard(kind)
                 await conn.execute("UPDATE bookings SET status='FAILED', updated_at=now() WHERE idempotency_key=%s",
@@ -102,6 +104,8 @@ async def confirm(pool: AsyncConnectionPool, offer: FlightOffer | HotelOffer, us
                               {"booking_ref": ref, "kind": kind, "amount_minor": price.amount_minor,
                                "currency": price.currency, "item": offer.model_dump(mode="json")})
                 row = {"booking_ref": ref, "status": "CONFIRMED"}
+    if transitioned:  # count each booking once, not every idempotent repeat
+        await metrics.inc("bookings_total", kind=kind, status=row["status"])
     if row["status"] == "FAILED":
         raise ProviderError(f"{kind} provider rejected the booking")
     if row["status"] != "CONFIRMED":

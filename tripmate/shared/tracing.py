@@ -27,8 +27,9 @@ def init_tracing() -> list:
     from langfuse import Langfuse
     from langfuse.langchain import CallbackHandler
 
+    from tripmate.shared.guards import mask
     Langfuse(public_key=s.langfuse_public_key, secret_key=s.langfuse_secret_key, base_url=s.langfuse_host,
-             environment=s.tripmate_mode)
+             environment=s.tripmate_mode, mask=mask)  # PII never leaves in a trace (P4.5)
     _enabled = True
     return [CallbackHandler(public_key=s.langfuse_public_key)]
 

@@ -10,6 +10,7 @@ from tripmate.agents.price_agent import pricing
 from tripmate.orchestrator.nodes.common import MAX_OPTIONS, item_label, offer_of, request_of
 from tripmate.orchestrator.nodes.manage import quote_for
 from tripmate.orchestrator.state import TripState
+from tripmate.shared import metrics
 from tripmate.shared.schemas import Money
 
 
@@ -96,6 +97,7 @@ def make_reprice(agents):
                 changed.append(f"{item_id} is now "
                                f"{pricing.offer_price(offer_of(dict(d, **{field: now.model_dump()})), passengers).display()}")
         if changed:
+            await metrics.inc("reprice_increase_total", n=len(changed))
             return Command(goto="approval", update={
                 "ranked": ranked, "selected": {},
                 "approval_error": "Prices changed: " + "; ".join(changed) + ". Please confirm again."})

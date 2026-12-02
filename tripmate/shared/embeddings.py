@@ -10,6 +10,7 @@ import json
 
 from psycopg_pool import AsyncConnectionPool
 
+from tripmate.shared import metrics
 from tripmate.shared.config import get_settings
 from tripmate.shared.llm import GEMINI_URL, _client
 
@@ -32,8 +33,9 @@ def _key(text: str) -> str:
 
 
 async def _call(texts: list[str]) -> list[list[float]]:
-    resp = await _client(GEMINI_URL, get_settings().gemini_api_key).embeddings.create(
-        model=MODEL, input=texts, dimensions=DIMS, timeout=20)
+    async with metrics.timed("provider_latency_ms", errors="provider_errors_total", provider="gemini-embeddings"):
+        resp = await _client(GEMINI_URL, get_settings().gemini_api_key).embeddings.create(
+            model=MODEL, input=texts, dimensions=DIMS, timeout=20)
     return [d.embedding for d in resp.data]
 
 

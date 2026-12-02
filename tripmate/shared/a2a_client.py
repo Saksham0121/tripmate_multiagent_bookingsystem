@@ -14,6 +14,7 @@ from a2a.client.card_resolver import A2ACardResolver
 from a2a.helpers.proto_helpers import get_data_parts, new_data_message
 from a2a.types import AgentCard, Role, SendMessageRequest, TaskState
 
+from tripmate.shared import metrics
 from tripmate.shared.a2a_server import SKILL_HEADER, scope_of
 from tripmate.shared.agent_auth import issue_token
 from tripmate.shared.tracing import inject_trace_headers
@@ -62,7 +63,8 @@ class AgentDirectory:
         attempts = 2 if skill in self.retry_skills else 1
         for attempt in range(attempts):
             try:
-                return await self._call_once(skill, payload or {}, user_id, task_id, context_id)
+                async with metrics.timed("a2a_call_ms", skill=skill):
+                    return await self._call_once(skill, payload or {}, user_id, task_id, context_id)
             except Exception as e:
                 # The A2A client wraps network errors; surface the transport error itself.
                 cause = e if isinstance(e, httpx.TransportError) else e.__cause__

@@ -6,7 +6,6 @@ Only the Next.js server calls this API (internal token + verified user id), exce
 
 import asyncio
 import contextlib
-import logging
 from contextlib import asynccontextmanager
 from typing import Annotated, Literal
 
@@ -25,9 +24,10 @@ from tripmate.orchestrator.graph import build_graph
 from tripmate.shared.auth import UserContext, verify_internal
 from tripmate.shared.config import UnsafeConfigError, assert_safe_mode, get_settings
 from tripmate.shared.db import open_pool
+from tripmate.shared.logs import bind, setup_logging, unbind
 from tripmate.shared.tracing import TracedLangGraphAgent, init_tracing
 
-logging.basicConfig(level=logging.INFO)
+setup_logging()
 
 settings = get_settings()
 assert_safe_mode(settings)  # refuse to start with live keys in demo mode (RULES.md #6)
@@ -87,8 +87,12 @@ async def run_agent(input_data: RunAgentInput, request: Request, user: CurrentUs
     encoder = EventEncoder(accept=request.headers.get("accept"))
 
     async def events():
-        async for event in agent.run(input_data):
-            yield encoder.encode(event)
+        token = bind(thread_id=input_data.thread_id, user_id=user.user_id, agent="orchestrator")
+        try:
+            async for event in agent.run(input_data):
+                yield encoder.encode(event)
+        finally:
+            unbind(token)
     return StreamingResponse(events(), media_type=encoder.get_content_type())
 
 

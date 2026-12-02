@@ -37,6 +37,11 @@ class Settings(BaseSettings):
     agent_card_urls: str = ""   # comma-separated agent base URLs; empty = run every agent in-process (tests/dev)
     run_event_worker: bool = True  # outbox relay + notification consumer inside the API process (off in tests)
 
+    redis_prefix: str = "tm:"  # every Phase 4 Redis key (metrics, breakers, limits, scenarios); tests use "test:"
+    admin_emails: str = ""  # comma-separated; may open the demo panel (P4.4)
+    provider_mode: Literal["real", "fixtures"] = "real"  # fixtures = load profile (P4.6), demo mode only
+    user_runs_per_min: int = 10  # per user at /agent (P4.3)
+
     langfuse_public_key: str = ""
     langfuse_secret_key: str = ""
     langfuse_host: str = "http://localhost:3000"
@@ -52,6 +57,8 @@ def assert_safe_mode(s: Settings) -> None:
     bad = LIVE_PREFIXES if s.tripmate_mode == "demo" else TEST_PREFIXES
     if any(k.startswith(bad) for k in keys if k):
         raise UnsafeConfigError(f"{s.tripmate_mode} mode refuses keys starting with {bad}")
+    if s.tripmate_mode == "live" and s.provider_mode == "fixtures":
+        raise UnsafeConfigError("live mode can't use fixture providers")
     if s.tripmate_mode == "live" and s.payment_provider == "sandbox":
         raise UnsafeConfigError("live mode can't use the simulated payment gateway")
 

@@ -9,6 +9,7 @@ import logging
 import httpx
 from psycopg_pool import AsyncConnectionPool
 
+from tripmate.shared import metrics
 from tripmate.shared.config import get_settings
 from tripmate.shared.schemas import Money
 
@@ -44,9 +45,12 @@ async def send_email(to: str, subject: str, text: str, idempotency_key: str) -> 
     if not key:
         log.info("RESEND_API_KEY not set; email skipped")
         return
-    async with httpx.AsyncClient(timeout=10) as client:
+    async with metrics.timed("provider_latency_ms", errors="notifications_failed_total", provider="resend"), \
+            httpx.AsyncClient(timeout=10) as client:
         res = await client.post(RESEND_URL, json={"from": FROM, "to": [to], "subject": subject, "text": text},
                                 headers={"Authorization": f"Bearer {key}", "Idempotency-Key": idempotency_key})
+    if res.status_code >= 400:
+        await metrics.inc("notifications_failed_total", provider="resend")
     if res.status_code >= 500 or res.status_code == 429:
         raise EmailError(f"Resend {res.status_code}")  # transient: redelivered later
     if res.status_code >= 400:  # e.g. test sender to a non-owner address: retrying won't help

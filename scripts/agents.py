@@ -18,6 +18,7 @@ from tripmate.orchestrator import events
 from tripmate.orchestrator.agents import AGENTS
 from tripmate.shared.config import get_settings
 from tripmate.shared.db import open_pool
+from tripmate.shared.logs import setup_logging
 from tripmate.shared.tracing import init_tracing
 
 
@@ -41,6 +42,7 @@ def build(factory, url):
 
 
 async def main(names: list[str]):
+    setup_logging()
     init_tracing()
     host = os.environ.get("AGENT_HOST", "localhost")  # the hostname other services use to reach this agent
     bind = "0.0.0.0" if host != "localhost" else "127.0.0.1"

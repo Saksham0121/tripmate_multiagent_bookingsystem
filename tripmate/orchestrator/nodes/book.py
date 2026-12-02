@@ -17,6 +17,7 @@ from tripmate.orchestrator.nodes import intake
 from tripmate.orchestrator.nodes.common import done, item_label, offer_line, offer_of, request_of
 from tripmate.orchestrator.nodes.manage import apply_change
 from tripmate.orchestrator.state import TripState
+from tripmate.shared import metrics
 from tripmate.shared.embeddings import EmbeddingError
 from tripmate.shared.schemas import HotelItem, HotelOffer, Money
 
@@ -113,6 +114,7 @@ def make_compensate(agents):
         user_id = user_of(config)
         key, refs = state["booking_key"], dict(state.get("booking_refs") or {})
         cancel_all = state.get("compensation") == "cancel_all"
+        await metrics.inc("compensations_total", action=state.get("compensation") or "none")
         done_steps = []
         if cancel_all:
             for item_id, ref in refs.items():
