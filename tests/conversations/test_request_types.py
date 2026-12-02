@@ -135,7 +135,7 @@ SAMPLES = {
     "cancel_booking": "Cancel my Delhi hotel",
     "booking_status": "What's my PNR?",
     "list_trips": "Show my upcoming trips",
-    "policy_question": "Can I book business class for a 2-hour flight under company policy?",
+    "policy_question": "Can I book business class for a 2-hour flight to Delhi?",
     "update_preferences": "From now on I prefer window seats and no red-eye flights",
     "out_of_scope": "Write me a poem about the sea",
 }

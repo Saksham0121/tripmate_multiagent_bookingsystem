@@ -8,6 +8,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 from tripmate.orchestrator import router
 from tripmate.orchestrator.nodes.common import MAX_OPTIONS, done, offer_line, offer_of
 from tripmate.orchestrator.state import RESET, TripState
+from tripmate.shared.tracing import inject_trace_headers
 
 SEARCH_ONLY = {"search_flights", "search_hotels", "fare_question"}
 BOOKING = {"book_flight", "book_round_trip", "book_multi_city", "book_hotel", "book_package"}
@@ -67,7 +68,9 @@ async def route(state: TripState, config) -> dict:
                     "status": "needs_info", "pending_requests": pending, "forced_text": None}
         preselect = {req.items[0].item_id: shown[req.pick_option - 1]["offer_id"]}
     owner = state.get("owner_id") or config["configurable"].get("user_id")  # first run claims the thread
-    return {"messages": notes, "pending_requests": pending, "forced_text": None, "preselect": preselect,
+    trace_ctx: dict = {}
+    inject_trace_headers(trace_ctx)  # resumed runs (approve, pay) join this request's trace (ARCHITECTURE §10.6)
+    return {"trace": trace_ctx, "messages": notes, "pending_requests": pending, "forced_text": None, "preselect": preselect,
             "owner_id": owner, "request": req.model_dump(mode="json"), "search_results": RESET, "ranked": {}, "errors": [],
             "budget_report": {}, "relaxations_applied": [], "radius_km": {}, "retry_count": 0,
             "approval_error": None, "selected": {}, "approved_total": None, "booking_key": None,

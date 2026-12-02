@@ -1,3 +1,19 @@
+# `make up` starts only Postgres + Redis (dev). `docker compose --profile stack up --build --wait` runs everything:
+# API (orchestrator), each of the 7 agents in its own container, and the web app.
+x-py: &py
+  build: .
+  profiles: [stack]
+  env_file: .env
+  depends_on:
+    postgres: {condition: service_healthy}
+    redis: {condition: service_healthy}
+x-py-env: &py-env
+  DATABASE_URL: postgresql://tripmate:tripmate@postgres:5432/tripmate
+  REDIS_URL: redis://redis:6379/0
+x-card-health: &card-health
+  interval: 5s
+  retries: 30
+
 services:
   postgres:
     image: pgvector/pgvector:pg16
@@ -18,5 +34,100 @@ services:
       test: ["CMD", "redis-cli", "ping"]
       interval: 3s
       retries: 20
+
+  preference-agent:
+    <<: *py
+    command: ["python", "scripts/agents.py", "preference-agent"]
+    environment:
+      <<: *py-env
+      AGENT_HOST: preference-agent
+    healthcheck:
+      <<: *card-health
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8801/.well-known/agent-card.json')"]
+  policy-agent:
+    <<: *py
+    command: ["python", "scripts/agents.py", "policy-agent"]
+    environment:
+      <<: *py-env
+      AGENT_HOST: policy-agent
+    healthcheck:
+      <<: *card-health
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8802/.well-known/agent-card.json')"]
+  flight-agent:
+    <<: *py
+    command: ["python", "scripts/agents.py", "flight-agent"]
+    environment:
+      <<: *py-env
+      AGENT_HOST: flight-agent
+    healthcheck:
+      <<: *card-health
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8803/.well-known/agent-card.json')"]
+  hotel-agent:
+    <<: *py
+    command: ["python", "scripts/agents.py", "hotel-agent"]
+    environment:
+      <<: *py-env
+      AGENT_HOST: hotel-agent
+    healthcheck:
+      <<: *card-health
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8804/.well-known/agent-card.json')"]
+  price-agent:
+    <<: *py
+    command: ["python", "scripts/agents.py", "price-agent"]
+    environment:
+      <<: *py-env
+      AGENT_HOST: price-agent
+    healthcheck:
+      <<: *card-health
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8805/.well-known/agent-card.json')"]
+  booking-agent:
+    <<: *py
+    command: ["python", "scripts/agents.py", "booking-agent"]
+    environment:
+      <<: *py-env
+      AGENT_HOST: booking-agent
+    healthcheck:
+      <<: *card-health
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8806/.well-known/agent-card.json')"]
+  notification-agent:
+    <<: *py
+    command: ["python", "scripts/agents.py", "notification-agent"]
+    environment:
+      <<: *py-env
+      AGENT_HOST: notification-agent
+    healthcheck:
+      <<: *card-health
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8807/.well-known/agent-card.json')"]
+
+  api:
+    <<: *py
+    command: ["uvicorn", "tripmate.orchestrator.api:app", "--host", "0.0.0.0", "--port", "8765"]
+    ports: ["8765:8765"]
+    environment:
+      <<: *py-env
+      AGENT_CARD_URLS: http://preference-agent:8801,http://policy-agent:8802,http://flight-agent:8803,http://hotel-agent:8804,http://price-agent:8805,http://booking-agent:8806,http://notification-agent:8807
+    depends_on:
+      preference-agent: {condition: service_healthy}
+      policy-agent: {condition: service_healthy}
+      flight-agent: {condition: service_healthy}
+      hotel-agent: {condition: service_healthy}
+      price-agent: {condition: service_healthy}
+      booking-agent: {condition: service_healthy}
+      notification-agent: {condition: service_healthy}
+    healthcheck:
+      <<: *card-health
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8765/health')"]
+
+  web:
+    build: web
+    profiles: [stack]
+    env_file: web/.env.local
+    environment:
+      DATABASE_URL: postgresql://tripmate:tripmate@postgres:5432/tripmate
+      TRIPMATE_AGENT_URL: http://api:8765/agent
+    ports: ["3007:3007"]
+    depends_on:
+      api: {condition: service_healthy}
+
 volumes:
   pgdata:

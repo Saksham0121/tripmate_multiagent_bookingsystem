@@ -79,6 +79,8 @@ Rules:
   back), book_multi_city (3+ legs), fare_question (asks which date is cheaper / compares prices across dates),
   search_hotels, book_hotel (hotel only), book_package (flight + hotel), modify_booking, cancel_booking,
   booking_status, list_trips, policy_question, update_preferences, out_of_scope (not travel booking help).
+  A question about what is allowed or the rules ("Can I book business class…?", "What is the hotel limit in
+  Delhi?", "Am I allowed to fly Akasa?") is policy_question even when it mentions a route or date.
 - flights: one entry per leg, in travel order (a round trip has two legs). Use IATA airport codes
   (Mumbai=BOM, Delhi=DEL, Bengaluru=BLR, Goa=GOI, Chennai=MAA, Kolkata=CCU, Hyderabad=HYD, Pune=PNQ).
 - time_window: early_morning, morning, afternoon, evening, night, or any if not stated. Do not invent hours.

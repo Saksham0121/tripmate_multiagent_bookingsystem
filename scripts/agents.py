@@ -1,10 +1,15 @@
-"""Run every agent as its own A2A server (dev), each with its own DB pool: `uv run python scripts/agents.py`.
+"""Run agents as their own A2A servers, each with its own DB pool.
+
+    uv run python scripts/agents.py              # all 7 on localhost:8801-8807 (dev)
+    uv run python scripts/agents.py hotel-agent  # one agent (compose: one container per agent, AGENT_HOST=its name)
 
 Then start the API with AGENT_CARD_URLS=http://localhost:8801,...,http://localhost:8807 so the orchestrator
-discovers them from their cards over HTTP (compose does the same with service names).
+discovers them from their cards over HTTP.
 """
 
 import asyncio
+import os
+import sys
 from contextlib import asynccontextmanager
 
 import uvicorn
@@ -33,12 +38,15 @@ def build(factory, url):
     return app
 
 
-async def main():
+async def main(names: list[str]):
     init_tracing()
-    servers = [uvicorn.Server(uvicorn.Config(build(f, f"http://localhost:{port}"), host="127.0.0.1", port=port,
-                                             log_level="warning")) for f, port in AGENTS.values()]
-    print("agents on", ", ".join(f"{n}:{p}" for n, (_, p) in AGENTS.items()))
+    host = os.environ.get("AGENT_HOST", "localhost")  # the hostname other services use to reach this agent
+    bind = "0.0.0.0" if host != "localhost" else "127.0.0.1"
+    chosen = {n: AGENTS[n] for n in (names or AGENTS)}
+    servers = [uvicorn.Server(uvicorn.Config(build(f, f"http://{host}:{port}"), host=bind, port=port,
+                                             log_level="warning")) for f, port in chosen.values()]
+    print("agents on", ", ".join(f"{n}:{p}" for n, (_, p) in chosen.items()), flush=True)
     await asyncio.gather(*(s.serve() for s in servers))
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    asyncio.run(main(sys.argv[1:]))

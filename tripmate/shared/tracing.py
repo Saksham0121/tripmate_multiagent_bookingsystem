@@ -54,8 +54,12 @@ class TracedLangGraphAgent(LangGraphAgent):
         from langfuse import propagate_attributes
 
         user_id = (self.config.get("configurable") or {}).get("user_id")
-        with propagate_attributes(session_id=input.thread_id, user_id=user_id, trace_name="tripmate"), \
-                orchestrator_span("run"):
+        carrier = None
+        if input.resume:  # approve / pay / answer: continue the request's trace, stored in state by the router
+            snap = await self.graph.aget_state({"configurable": {"thread_id": input.thread_id}})
+            carrier = (snap.values or {}).get("trace")
+        span = agent_span("agent.orchestrator.resume", carrier) if carrier else orchestrator_span("run")
+        with propagate_attributes(session_id=input.thread_id, user_id=user_id, trace_name="tripmate"), span:
             async for event in super().run(input):
                 yield event
 

@@ -64,11 +64,16 @@ async def test_one_trace_spans_all_eight_agents(pool, r, monkeypatch):
 
     g = build_graph(InMemorySaver(), pool)
     c = {"configurable": {"thread_id": str(uuid.uuid4()), "user_id": f"u-{uuid.uuid4()}"}, "recursion_limit": 30}
-    with tracing.orchestrator_span("test-run"):  # what TracedLangGraphAgent opens per AG-UI run
+    # Three separate AG-UI runs, as in the browser: TracedLangGraphAgent opens a root for the first and continues the
+    # trace the router stored in state for each resume (approve, pay).
+    with tracing.orchestrator_span("run"):
         root = trace.get_current_span().get_span_context().trace_id
         card = (await g.ainvoke({"messages": [HumanMessage("book")]}, c))["__interrupt__"][0].value
-        picks = {i["item_id"]: i["options"][0]["offer_id"] for i in card["items"]}
+    picks = {i["item_id"]: i["options"][0]["offer_id"] for i in card["items"]}
+    carrier = (await g.aget_state(c)).values["trace"]
+    with tracing.agent_span("agent.orchestrator.resume", carrier):
         pay = (await g.ainvoke(Command(resume={"action": "approve", "selections": picks}), c))["__interrupt__"][0]
+    with tracing.agent_span("agent.orchestrator.resume", carrier):
         out = await g.ainvoke(Command(resume=await gw.checkout(pool, pay.value["order_id"], "upi", "success")), c)
     assert out["status"] == "booked"
     await events.ensure_group(r)

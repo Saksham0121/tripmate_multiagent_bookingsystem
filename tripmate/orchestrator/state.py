@@ -21,6 +21,7 @@ class TripState(TypedDict, total=False):
     pending_requests: list[str]         # multi-intent: sub-requests still to run, in order (P3.10)
     forced_text: str | None             # the sub-request the router should read next instead of the chat
     preselect: dict[str, str]           # item_id -> offer_id the user picked by number ("the second one")
+    trace: dict                         # W3C trace context of the current request (survives interrupts and crashes)
     owner_id: str                       # user who started this thread (P2.1)
     request: dict                       # TripRequest
     search_results: Annotated[list[dict], merge_results]  # {item_id, kind, offers | error}
