@@ -5,7 +5,7 @@
 
 **Current phase:** Phase 4 🔨 in progress ([docs/plans/phase-4.md](docs/plans/phase-4.md)): P4.1–P4.8 done, P4.9 docs written (rehearsal + full Docker/web fresh-clone check left), P4.10 blocked. **Phase 5 (MCP server, v2) 🔨** on branch `phase-5` (from `phase-4`): built and tested, browser check of the web hand-off left ([docs/plans/mcp-server.md](docs/plans/mcp-server.md))
 **Mode:** demo (no real bookings, no real money)
-**Last updated:** 2026-12-07 (session 15)
+**Last updated:** 2026-12-07 (session 16)
 
 ---
 
@@ -207,6 +207,9 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 | 2026-12-02 | In compose the Notification Agent's container runs the outbox relay + Redis consumer (API: `RUN_EVENT_WORKER=false`) | The agent that owns delivery runs it; single-process dev keeps it in the API |
 | 2026-12-02 | Schema bootstrap under a Postgres advisory lock | 7 agent containers starting together deadlocked on the ALTERs (found in compose) |
 | 2026-12-02 | CopilotKit runtime telemetry disabled (`COPILOTKIT_TELEMETRY_DISABLED=true` in `web/.env.local`) | Privacy; nothing leaves the machine unasked |
+| 2026-12-07 | Web chat thread id per user in localStorage, replayed by CopilotKit's InMemoryAgentRunner (owner-scoped via identifyUser); lost on web restart | Smallest fix for reloads; persistent runner when restarts matter |
+| 2026-12-07 | A refined search stays a search unless the turn has a booking word or a pick (code guard after the router) | Model alone flipped "only after 6pm" into a booking |
+| 2026-12-07 | Claude's chosen options travel as `pick` ids in the continue link; the web card only pre-selects them, the user still approves | Approval stays in the web app (RULES); ids are deterministic so they match the re-run |
 
 ## Blockers / open questions
 
@@ -227,6 +230,29 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 ---
 
 ## Session log
+
+### 2026-12-07 (session 16): conversation context
+**Done:** the owner asked if a conversation keeps its context, and three gaps turned up. All three are fixed, each with the owner's OK.
+- **The web chat was lost on reload.** Each user's thread id is now kept in localStorage, and CopilotKit replays the thread on load. A pending approval card survives too. A **New chat** button in the header starts a fresh thread. Replay comes from CopilotKit's `InMemoryAgentRunner`, which scopes threads to the `identifyUser` id. Shortcut, commented in the route: history survives reloads, not a restart of the web server.
+- **A refined search became a booking.** "only after 6pm" after a flight search used to turn into `book_flights`. Now the router prompt says so, and `intake._keep_search` keeps a search a search unless the turn says book/reserve/buy/confirm/pay/go ahead/proceed or picks an option.
+- **A choice made in Claude was lost on the way to the web.** New MCP tool `choose_options(conversation_id, offer_ids)` (read-only, owner-checked; ids must be on the paused card, at most one per item) returns `continue_url` with `&pick=…`. The pick is kept through sign-in, and the approval card pre-selects it, or says it's no longer offered and selects the cheapest. Offer ids are deterministic, so the web re-run matches them.
+
+**Tests:** `uv run pytest -q`: 397 passed, 32 deselected. New: the search-stays-search test (parametrized; it fails without the guard), and a `choose_options` test. Ruff and web `tsc` clean.
+
+**Live checks as Alice (web rebuilt):**
+- A reload keeps the chat.
+- Bob's session asking for Alice's thread id gets an empty stream, while Alice gets her messages.
+- Search, then "only after 6pm", stayed a search.
+- Real stdio `plan_trip`, then `choose_options` (4th flight, 6E 6814), then the link and Send: the card pre-selected 6E 6814 with "Your choice from Claude is selected."
+- After a reload the card was still there, and Cancel resumed it ("Okay, nothing booked").
+
+**Seen, not fixed:**
+- "after 6pm" let 17:00 departures through (the flight agent's time filter).
+- The policy agent said the policy "doesn't cover" business class.
+
+**Note:** running Claude sessions need an app restart (or `/mcp` reconnect) to see `choose_options`.
+
+**Next:** push `phase-5` when asked.
 
 ### 2026-12-07 (session 15): Phase 5, MCP server (v2)
 **Done:** owner asked for an MCP server ("only me, locally", then "implement as v2"). Plan `docs/plans/mcp-server.md`; Phase 5 in DEVELOPMENT_PLAN, ARCHITECTURE §13, COMPONENTS §6. `tripmate/mcp_server/` (official `mcp==2.3.0`, stdio): 12 tools, 2 resources, 2 prompts. Agents accept a second issuer `tripmate-mcp` (own secret) only for read/memory scopes. Planning tools run the graph until it finishes or pauses and never resume; a pause returns the card's numbers + `continue_url` (`web/?ask=…`), and the web shows a "Continue this request from Claude?" banner (Send / Dismiss). Per-user 30 calls/min + daily search budget, `mcp_audit` table, `mcp.<tool>` spans. README §7, `.env.example`, `make mcp`, SECURITY_REVIEW addendum.
