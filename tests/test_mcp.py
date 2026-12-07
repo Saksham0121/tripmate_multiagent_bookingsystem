@@ -26,7 +26,7 @@ from tripmate.shared.schemas import Preference, TripRequest
 PKG = Path(mcp_server.__file__).parent
 ALL_TOOLS = {"search_flights", "search_hotels", "ask_policy", "list_trips", "get_trip", "list_notifications",
              "list_preferences", "save_preference", "forget_preference", "plan_trip", "continue_trip",
-             "request_cancellation"}
+             "request_cancellation", "choose_options"}
 
 
 async def new_user(pool) -> str:
@@ -235,3 +235,17 @@ async def test_someone_elses_conversation_is_not_found(mcp, fakes, pool, monkeyp
     monkeypatch.setattr(get_settings(), "mcp_user_id", await new_user(pool))
     res = await mcp.call_tool("continue_trip", {"conversation_id": out["conversation_id"], "message": "hi"})
     assert "No such conversation" in error_text(res)
+
+
+async def test_choose_options_puts_card_picks_in_the_link_and_nothing_else(mcp, fakes):
+    out = data(await mcp.call_tool("plan_trip", {"request": "Cheapest flight BOM to DEL on 15 Dec"}))
+    conv, second = out["conversation_id"], out["options"]["leg1"][1]["offer_id"]
+    link = data(await mcp.call_tool("choose_options", {"conversation_id": conv, "offer_ids": [second]}))
+    assert link["continue_url"].endswith(f"&pick={second}") and "?ask=Cheapest%20flight" in link["continue_url"]
+    made_up = "srp_" + "0" * 16
+    assert "Not options" in error_text(await mcp.call_tool("choose_options", {"conversation_id": conv,
+                                                                            "offer_ids": [made_up]}))
+    first = out["options"]["leg1"][0]["offer_id"]
+    assert "one option per" in error_text(await mcp.call_tool("choose_options", {"conversation_id": conv,
+                                                                                "offer_ids": [first, second]}))
+    assert fakes["orders"] == [] and fakes["confirm"] == []

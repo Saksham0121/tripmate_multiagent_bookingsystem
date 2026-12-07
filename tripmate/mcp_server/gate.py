@@ -31,12 +31,14 @@ def _config(thread_id: str) -> dict[str, Any]:
             "recursion_limit": 25, "callbacks": init_tracing()}
 
 
-def continue_url(values: dict) -> str:
-    """Web link that pre-fills this request (all of the user's messages since it started) in the chat."""
+def continue_url(values: dict, picks: list[str] | None = None) -> str:
+    """Web link that pre-fills this request (all of the user's messages since it started) in the chat, and the
+    options chosen in Claude, which the web approval card pre-selects if they are still offered at that price."""
     msgs = values.get("messages", [])[values.get("turn_start", 0):]
     text = " ".join(m.content for m in msgs if isinstance(m, HumanMessage))[:500]
     # shortcut: the request text rides in the URL (local, single user); remote use should store it server-side by id
-    return f"{get_settings().web_base_url}/?ask={quote(text)}"
+    url = f"{get_settings().web_base_url}/?ask={quote(text)}"
+    return url + f"&pick={','.join(picks)}" if picks else url
 
 
 def options(ranked: dict) -> dict[str, Any]:
@@ -80,6 +82,29 @@ async def continue_trip(conversation_id: Annotated[str, Field(pattern=r"^mcp-[0-
                             f"continue_url: {continue_url(snap.values)}")
         return await run(message, conversation_id)
     return await guarded("continue_trip", {"conversation_id": conversation_id, "message": message}, work, search=True)
+
+
+async def choose_options(
+    conversation_id: Annotated[str, Field(pattern=r"^mcp-[0-9a-f]{32}$")],
+    offer_ids: Annotated[list[Annotated[str, Field(pattern=r"^s(rp|ht)_[0-9a-f]{16}$")]],
+                         Field(min_length=1, max_length=5)],
+) -> dict[str, Any]:
+    """When a plan is waiting for approval and the user has chosen options (by offer_id from the card, at most one
+    per flight or hotel), get a continue_url that pre-selects them on the web approval card. Nothing is booked."""
+    async def work():
+        snap = await state["graph"].aget_state(_config(conversation_id))
+        if snap.values.get("owner_id") != state["user_id"]:
+            raise ToolError("No such conversation.")
+        card = snap.interrupts[0].value if snap.interrupts else {}
+        if card.get("type") != "approve_trip":
+            raise ToolError("This plan isn't waiting for approval, so there is nothing to choose.")
+        item_of = {o["offer_id"]: i["item_id"] for i in card["items"] for o in i["options"]}
+        if unknown := [o for o in offer_ids if o not in item_of]:  # ids come from the card, never made up (#12)
+            raise ToolError(f"Not options on this plan's card: {', '.join(unknown)}")
+        if len({item_of[o] for o in offer_ids}) < len(offer_ids):
+            raise ToolError("Choose at most one option per flight or hotel.")
+        return {"continue_url": continue_url(snap.values, offer_ids), "note": WEB_ONLY}
+    return await guarded("choose_options", {"conversation_id": conversation_id, "offer_ids": offer_ids}, work)
 
 
 async def request_cancellation(booking_ref: Annotated[str, Field(pattern=r"^[A-Za-z]{4}-[A-Za-z0-9]{4,12}$")]) -> dict[str, Any]:
