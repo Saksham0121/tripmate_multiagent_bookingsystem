@@ -13,7 +13,9 @@ from typing import Annotated, Literal
 from ag_ui.core import RunAgentInput
 from ag_ui.encoder import EventEncoder
 from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Path as FPath
 from fastapi.responses import StreamingResponse
+from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from pydantic import BaseModel
 
@@ -21,11 +23,13 @@ from tripmate.agents.booking_agent import payments, sandbox_pay
 from tripmate.orchestrator import events, sweeper
 from tripmate.orchestrator.agents import directory
 from tripmate.orchestrator.graph import build_graph
+from tripmate.orchestrator.nodes.manage import city_of, passengers_of
 from tripmate.shared import metrics, resilience, scenarios
 from tripmate.shared.auth import UserContext, require_admin, verify_internal
 from tripmate.shared.config import UnsafeConfigError, assert_safe_mode, get_settings
 from tripmate.shared.db import open_pool
 from tripmate.shared.logs import bind, setup_logging, unbind, user_hash
+from tripmate.shared.schemas import BookingView
 from tripmate.shared.tracing import TracedLangGraphAgent, init_tracing
 
 setup_logging()
@@ -106,10 +110,29 @@ async def run_agent(input_data: RunAgentInput, request: Request, user: CurrentUs
     return StreamingResponse(events(), media_type=encoder.get_content_type())
 
 
+MAX_HISTORY = 200  # messages returned when the web server restores a chat
+
+
+@app.get("/threads/{thread_id}/messages")
+async def thread_messages(thread_id: Annotated[str, FPath(pattern=r"^[A-Za-z0-9_-]{8,64}$")], user: CurrentUser) -> list[dict]:
+    """The chat's messages from the checkpoint, for a web server that lost its in-memory copy (a restart). Only the
+    thread's owner gets them; anyone else gets an empty list, which says nothing about whether the thread exists."""
+    values = (await state["graph"].aget_state({"configurable": {"thread_id": thread_id}})).values or {}
+    if values.get("owner_id") != user.user_id:
+        return []
+    return [{"id": m.id, "role": "user" if isinstance(m, HumanMessage) else "assistant", "content": m.content}
+            for m in values.get("messages", [])
+            if isinstance(m, HumanMessage | AIMessage) and isinstance(m.content, str) and m.content and m.id
+            ][-MAX_HISTORY:]
+
+
 @app.get("/trips")
 async def trips(user: CurrentUser) -> list[dict]:
-    """My Trips: the caller's own bookings, newest first (RULES.md #18)."""
-    return (await state["agents"].call("list_bookings", user_id=user.user_id))["bookings"]
+    """My Trips: the caller's own bookings, newest first (RULES.md #18), each with its city and passenger count."""
+    rows = (await state["agents"].call("list_bookings", user_id=user.user_id))["bookings"]
+    views = [BookingView.model_validate(b) for b in rows]
+    return [{**b, "city": city_of(v), "passengers": passengers_of(v) if v.kind == "flight" else None}
+            for b, v in zip(rows, views, strict=True)]
 
 
 @app.get("/notifications")

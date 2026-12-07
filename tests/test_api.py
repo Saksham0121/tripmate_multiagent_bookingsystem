@@ -75,6 +75,23 @@ def test_other_users_thread_is_forbidden_and_untouched(client):
 
 
 @pytest.mark.db
+def test_chat_history_is_restored_for_the_owner_only(client):
+    """After a web restart the chat comes back from the checkpoint, in order; another user gets nothing."""
+    from langchain_core.messages import AIMessage, HumanMessage
+    c, api = client
+    thread = str(uuid.uuid4())
+    cfg = {"configurable": {"thread_id": thread}}
+    msgs = [HumanMessage("show my trips", id="u1"), AIMessage("Your bookings: …", id="a1")]
+    c.portal.call(api.state["graph"].aupdate_state, cfg, {"owner_id": "alice", "messages": msgs}, "clarify")
+    path = f"/threads/{thread}/messages"
+    assert c.get(path, headers=auth()).json() == [{"id": "u1", "role": "user", "content": "show my trips"},
+                                                   {"id": "a1", "role": "assistant", "content": "Your bookings: …"}]
+    assert c.get(path, headers=auth(user="bob", email="bob@example.com")).json() == []
+    assert c.get(path).status_code == 401
+    assert c.get("/threads/x;drop/messages", headers=auth()).status_code == 422
+
+
+@pytest.mark.db
 def test_demo_switch_and_checkout_need_auth(client):
     c, _ = client
     assert c.post("/admin/scenarios/hotel_fail", json={"action": "arm"}).status_code == 401
@@ -129,6 +146,7 @@ def test_trips_and_notifications_are_per_user(client):
                                                     "currency": "INR", "item": {"name": "Centaur"}}})
     trips = c.get("/trips", headers=auth(user=alice)).json()
     assert [t["booking_ref"] for t in trips] == [ref]
+    assert trips[0]["city"] == "Delhi" and trips[0]["passengers"] is None  # My Trips shows the city
     assert c.get("/trips", headers=auth(user=bob)).json() == []
     n = c.get("/notifications", headers=auth(user=alice)).json()
     assert n["unread"] == 1 and ref in n["items"][0]["title"]

@@ -25,6 +25,7 @@ PYTHON_ROUTES = {
     ("GET", "/health"): "public",
     ("POST", "/agent"): "verify_internal",
     ("GET", "/trips"): "verify_internal",
+    ("GET", "/threads/{thread_id}/messages"): "verify_internal",  # + owner check in the handler
     ("GET", "/notifications"): "verify_internal",
     ("POST", "/notifications/read"): "verify_internal",
     ("GET", "/memories"): "verify_internal",
@@ -42,6 +43,7 @@ WEB_ROUTES = {  # route file -> what guards it
     "copilotkit/[[...path]]/route.ts": "auth.api.getSession(",
     "sandbox-pay/route.ts": "auth.api.getSession(",
     "trips/route.ts": "forward(",
+    "threads/[id]/route.ts": "forward(",
     "notifications/route.ts": "forward(",
     "notifications/read/route.ts": "forward(",
     "memories/route.ts": "forward(",

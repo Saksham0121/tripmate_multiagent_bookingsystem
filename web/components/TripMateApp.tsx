@@ -3,12 +3,15 @@
 import {
   CopilotChat,
   CopilotChatConfigurationProvider,
+  CopilotChatView,
   CopilotKit,
   useAgent,
+  useCopilotChatConfiguration,
   useCopilotKit,
   useInterrupt,
 } from "@copilotkit/react-core/v2";
 import "@copilotkit/react-core/v2/styles.css";
+import Link from "next/link";
 import {
   BedDouble,
   FlaskConical,
@@ -22,7 +25,7 @@ import {
   Ticket,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { authClient } from "@/lib/auth-client";
 import { ApprovalCard, type ApprovalPayload, CLAUDE_PICKS } from "@/components/ApprovalCard";
 import {
@@ -158,6 +161,34 @@ const EXAMPLES = [
 ];
 
 // Empty chat: what TripMate does, the input, and a few requests to start from.
+// Two fixes around the saved thread id (a reload keeps the chat):
+// - CopilotKit hides the welcome screen for any saved thread id; show it once the chat is known to be empty.
+// - The replay lives in the web server's memory, so after a web restart a thread connects empty although Python still
+//   has it: load it from the checkpoint once (owner-checked), and show "connecting" until that check is done.
+function ChatView(props: React.ComponentProps<typeof CopilotChatView>) {
+  const { agent } = useAgent();
+  const { threadId } = useCopilotChatConfiguration() ?? {};
+  const [checked, setChecked] = useState<string | null>(null);
+  const empty = !props.isConnecting && (props.messages?.length ?? 0) === 0;
+  useEffect(() => {
+    if (!empty || !threadId || checked === threadId) return;
+    let live = true;
+    fetch(`/api/threads/${threadId}`)
+      .then((r) => (r.ok ? r.json() : []))
+      .then((history: { id: string; role: "user" | "assistant"; content: string }[]) => {
+        if (live && Array.isArray(history) && history.length > 0 && agent.messages.length === 0)
+          agent.setMessages(history);
+      })
+      .catch(() => {}) // no history is the same as a new chat
+      .finally(() => live && setChecked(threadId));
+    return () => {
+      live = false;
+    };
+  }, [empty, threadId, checked, agent]);
+  const pending = empty && !!threadId && checked !== threadId;
+  return <CopilotChatView {...props} isConnecting={props.isConnecting || pending} hasExplicitThreadId={false} />;
+}
+
 function Welcome({ input }: { input: React.ReactElement }) {
   const ask = useAsk();
   return (
@@ -232,12 +263,12 @@ function Shell({ userName, admin, onNewChat }: { userName: string; admin: boolea
     <div className="flex h-dvh flex-col bg-surface text-ink">
       <header className="border-b border-line">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
-          <a href="/" className="flex items-center gap-2 rounded-md">
+          <Link href="/" className="flex items-center gap-2 rounded-md">
             <span className="grid size-8 place-items-center rounded-lg bg-accent text-white dark:text-[oklch(17%_0.006_260)]">
               <Plane aria-hidden className="size-4 -rotate-45" strokeWidth={2} />
             </span>
             <span className="text-[0.9375rem] font-semibold tracking-[-0.01em]">TripMate</span>
-          </a>
+          </Link>
           <nav className="order-last w-full sm:order-none sm:ml-4 sm:w-auto" aria-label="Views">
             <Tabs tab={tab} onChange={setTab} />
           </nav>
@@ -293,6 +324,7 @@ function Shell({ userName, admin, onNewChat }: { userName: string; admin: boolea
         <div className={tab === "chat" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
           <CopilotChat
             className="min-h-0 flex-1"
+            chatView={ChatView}
             welcomeScreen={Welcome}
             labels={{ chatInputPlaceholder: "Where to, and when?" }}
             messageView={{ assistantMessage: { markdownRenderer: ReceiptAwareMarkdown } }}
