@@ -146,7 +146,7 @@ web/
 - `book_items`: books in order with per-item keys; on `ProviderError` → `interrupt({type:"partial_failure", booked:[...], failed:{item, reason}, options:["keep_booked","cancel_all"]})`.
   - `keep_booked` → refund the failed item's amount (partial refund) → notify.
   - `cancel_all` → `sandbox.cancel` each booked item → full refund → notify.
-  `# shortcut: no timeout auto-cancel; nothing is undone until the user answers (ask-before-undo)`
+  *(2026-12-07: superseded. Transient retry, replacement offer and the 15-minute timeout cancel are built; see book.py and sweeper.py.)*
 - [ ] Tests: hotel `FAIL_NEXT` → partial-failure interrupt with the flight booked; `keep_booked` → refund = hotel total, flight stays `CONFIRMED`; `cancel_all` → flight `CANCELLED`, refund = full total, refund requested once even if the node re-runs; **crash after `CAPTURED`** (rebuild graph, resume) → books once, `create_order` called once; price rise on hotel only → approval again, no payment.
 
 ### P2.8 Manage bookings

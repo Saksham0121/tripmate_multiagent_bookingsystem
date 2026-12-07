@@ -1,13 +1,19 @@
 """Booking saga: book items in order (flights first), ask before undoing anything, compensate idempotently.
 
 book -> (all booked) END
+     (a network error or timeout is retried with the same idempotency key, so a retry can never book twice)
      -> (an item failed) partial_failure: nothing booked yet -> refund all, no question
-                                          else interrupt: keep_booked | cancel_all  (dismiss = keep_booked)
+                         else interrupt: book_alternative (the next ranked option that costs no more than what was
+                         paid for the failed item, offered once per item) | keep_booked | cancel_all
+                         (dismiss = keep_booked; no answer within the sweeper's timeout = cancel_all)
+     -> swap: refund the price difference, then book again with the replacement under its own key
      -> compensate: cancels + refunds, each with its own idempotency key, safe to re-run after a crash.
 """
 
+import asyncio
 import logging
 
+import httpx
 from langgraph.graph import END
 from langgraph.types import Command, interrupt
 
@@ -22,6 +28,8 @@ from tripmate.shared.embeddings import EmbeddingError
 from tripmate.shared.schemas import HotelItem, HotelOffer, Money
 
 log = logging.getLogger(__name__)
+BOOK_ATTEMPTS = 3       # transient errors only (network, timeouts); a provider rejection is never retried
+RETRY_BACKOFF_S = 0.5   # doubles each attempt
 
 
 def booking_order(state: TripState) -> list[str]:
@@ -53,6 +61,37 @@ async def _remember_stay(agents, state: TripState, user_id: str, item_id: str, r
         log.warning("stay %s not remembered (embeddings unavailable)", ref)
 
 
+def _key(state: TripState, item_id: str) -> str:
+    """Per-item idempotency key; a replacement gets its own, since the failed one is recorded as FAILED."""
+    return f"{state['booking_key']}:{item_id}" + (":alt" if item_id in (state.get("swapped") or {}) else "")
+
+
+async def _book_item(agents, state: TripState, item_id: str, user_id: str) -> str:
+    payload = {"offer": state["selected"][item_id], "key": _key(state, item_id),
+               "amount": _amount(state, item_id).model_dump(), "payment_keys": [state["booking_key"]]}
+    for attempt in range(BOOK_ATTEMPTS):
+        try:
+            return (await agents.call("book_item", payload, user_id=user_id))["booking_ref"]
+        except httpx.TransportError as e:  # same key: the booking agent returns the first result, never a second booking
+            if attempt + 1 == BOOK_ATTEMPTS:
+                raise  # still unknown: the sweeper resumes this step later with the same key
+            log.warning("book_item %s: %s, retrying", item_id, type(e).__name__)
+            await asyncio.sleep(RETRY_BACKOFF_S * 2 ** attempt)
+    raise AssertionError("unreachable")
+
+
+def _alternative(state: TripState, item_id: str) -> dict | None:
+    """Next ranked option for a failed item that costs no more than what was paid for it (no new charge)."""
+    if item_id in (state.get("swapped") or {}):
+        return None  # one replacement per item: bounded (RULES.md #25)
+    paid, pax = _amount(state, item_id), request_of(state).passengers
+    failed_id = state["selected"][item_id]["offer_id"]
+    for o in (state.get("ranked") or {}).get(item_id, []):
+        if o["offer_id"] != failed_id and offer_price(offer_of(o), pax).amount_minor <= paid.amount_minor:
+            return o
+    return None
+
+
 def user_of(config) -> str:
     return config["configurable"].get("user_id", "demo-user")
 
@@ -67,11 +106,7 @@ def make_book(agents, remember: bool = True):
             if item_id in refs:
                 continue  # already booked before a crash/resume
             try:
-                out = await agents.call("book_item", {
-                    "offer": state["selected"][item_id], "key": f"{state['booking_key']}:{item_id}",
-                    "amount": _amount(state, item_id).model_dump(), "payment_keys": [state["booking_key"]]},
-                    user_id=user_id)
-                refs[item_id] = out["booking_ref"]
+                refs[item_id] = await _book_item(agents, state, item_id, user_id)
             except sandbox.ProviderError as e:
                 return Command(goto="partial_failure",
                                update={"booking_refs": refs, "failed_item": {"item_id": item_id, "reason": str(e)}})
@@ -79,6 +114,10 @@ def make_book(agents, remember: bool = True):
                 await _remember_stay(agents, state, user_id, item_id, refs[item_id])
         lines = [f"- **{refs[i]}** · {offer_line(offer_of(state['selected'][i]))}" for i in booking_order(state)]
         text = "Booked:\n\n" + "\n".join(lines)
+        for item_id, swap in (state.get("swapped") or {}).items():
+            refund = Money.model_validate(swap["refund"])
+            text += "\n\nYour first choice couldn't be booked, so the option above was booked instead"
+            text += f"; {refund.display()} has been refunded for the difference." if refund.amount_minor else "."
         update = {**done(state, text, "booked"), "booking_refs": refs}
         nxt = intake.after_done({**state, **update})  # multi-intent: next sub-request, if any
         return Command(goto=END if nxt == "end" else nxt, update=update)
@@ -92,21 +131,49 @@ async def partial_failure(state: TripState) -> Command:
     items = {i.item_id: i for i in request_of(state).items}
     unbooked = [i for i in booking_order(state) if i not in refs]
     failed = state["failed_item"]
+    alt = _alternative(state, failed["item_id"])
+    message = "Part of your trip couldn't be booked. Keep what's booked, or cancel everything?"
+    alternative = None
+    if alt:
+        price = offer_price(offer_of(alt), request_of(state).passengers)
+        name = alt.get("name") or offer_line(offer_of(alt))
+        alternative = {"offer": alt, "name": name, "line": offer_line(offer_of(alt)), "price": price.model_dump(),
+                       "refund": (_amount(state, failed["item_id"]) - price).model_dump()}
+        message = (f"{item_label(items[failed['item_id']])} couldn't be booked. Book {name} at {price.display()} "
+                   f"instead, keep only what's booked, or cancel everything?")
     decision = interrupt({
-        "type": "partial_failure", "mode": "demo",
+        "type": "partial_failure", "mode": "demo", "alternative": alternative,
         "booked": [{"item_id": i, "label": item_label(items[i]), "booking_ref": refs[i],
                     "offer": state["selected"][i]} for i in booking_order(state) if i in refs],
         "failed": {"item_id": failed["item_id"], "label": item_label(items[failed["item_id"]]),
                    "reason": failed["reason"]},
         "unbooked": unbooked,
         "refund_if_keep": _sum([_amount(state, i) for i in unbooked]).model_dump(),
-        "refund_if_cancel_all": Money.model_validate(state["approved_total"]).model_dump(),
-        "message": "Part of your trip couldn't be booked. Keep what's booked, or cancel everything?",
+        "refund_if_cancel_all": _sum([_amount(state, i) for i in booking_order(state)]).model_dump(),
+        "message": message,
     })
     decision = decision if isinstance(decision, dict) else {}
-    # Dismissing the question must never undo bookings (ask before undo).
+    if decision.get("action") == "book_alternative" and alternative:
+        return Command(goto="swap", update={"failed_item": {**failed, "alternative": alt}})
+    # Dismissing the question must never undo bookings (ask before undo); only an explicit answer or the timeout does.
     action = "cancel_all" if decision.get("action") == "cancel_all" else "keep_booked"
-    return Command(goto="compensate", update={"compensation": action})
+    timed_out = action == "cancel_all" and decision.get("timed_out") is True
+    return Command(goto="compensate", update={"compensation": action, "failed_item": {**failed, "timed_out": timed_out}})
+
+
+def make_swap(agents):
+    async def swap(state: TripState, config) -> dict:
+        """Replace the failed item with the offered alternative: refund the difference first, then `book` again."""
+        item_id, alt = state["failed_item"]["item_id"], state["failed_item"]["alternative"]
+        diff = _amount(state, item_id) - offer_price(offer_of(alt), request_of(state).passengers)
+        if diff.amount_minor > 0:  # idempotent by key: safe if the sweeper re-runs this step
+            await agents.call("refund", {"booking_key": state["booking_key"], "amount": diff.model_dump(),
+                                         "key": f"{state['booking_key']}:refund:{item_id}:diff"}, user_id=user_of(config))
+        return {"selected": {**state["selected"], item_id: alt},
+                "swapped": {**(state.get("swapped") or {}), item_id: {"offer_id": alt["offer_id"],
+                                                                      "refund": diff.model_dump()}},
+                "compensations_done": [*(state.get("compensations_done") or []), f"refunded {item_id} difference"]}
+    return swap
 
 
 def make_compensate(agents):
@@ -115,7 +182,7 @@ def make_compensate(agents):
         key, refs = state["booking_key"], dict(state.get("booking_refs") or {})
         cancel_all = state.get("compensation") == "cancel_all"
         await metrics.inc("compensations_total", action=state.get("compensation") or "none")
-        done_steps = []
+        done_steps = list(state.get("compensations_done") or [])
         if cancel_all:
             for item_id, ref in refs.items():
                 # The provider failure is ours, so the traveller gets the full price back (no fare-rule fee).
@@ -133,6 +200,8 @@ def make_compensate(agents):
         if cancel_all:
             text = (f"I couldn't book the {failed[:1].lower()}{failed[1:]}, so nothing is booked now. "
                     f"{refunded.display()} has been refunded.")
+            if state["failed_item"].get("timed_out"):
+                text = "I didn't hear back about the booking that failed, so I cancelled the trip. " + text
             return {**done(state, text, "refunded"), "booking_refs": {}, "compensations_done": done_steps}
         kept = "\n".join(f"- **{refs[i]}** · {offer_line(offer_of(state['selected'][i]))}" for i in refs)
         text = (f"Kept your booking:\n\n{kept}\n\nI couldn't book {failed}; "

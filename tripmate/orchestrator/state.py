@@ -38,8 +38,9 @@ class TripState(TypedDict, total=False):
     payment: dict | None                # {order_id, payment_id} once captured
     payment_error: str | None
     booking_refs: dict[str, str]        # item_id -> DEMO- reference
-    failed_item: dict | None            # {item_id, reason} when a provider rejected a booking
+    failed_item: dict | None            # {item_id, reason, alternative?, timed_out?} when a provider rejected a booking
     compensation: Literal["keep_booked", "cancel_all"] | None
+    swapped: dict[str, dict]            # item_id -> {offer_id, refund}: replacement booked after a failure (one per item)
     compensations_done: list[str]
     context: dict                       # {hints, like, policy: PolicyRules, notes} built before search (P3.2/P3.3)
     policy_notes: list[str]             # what company policy removed or changed, with citations (P3.4)

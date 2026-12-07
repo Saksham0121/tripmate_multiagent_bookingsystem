@@ -10,17 +10,21 @@ export type PartialFailurePayload = {
   failed: { item_id: string; label: string; reason: string };
   refund_if_keep: Money;
   refund_if_cancel_all: Money;
+  // Next ranked option costing no more than what was paid for the failed item (null when none fits).
+  alternative: { name: string; line: string; price: Money; refund: Money } | null;
 };
+
+type Action = "book_alternative" | "keep_booked" | "cancel_all";
 
 export function PartialFailureCard({
   payload,
   onChoose,
 }: {
   payload: PartialFailurePayload;
-  onChoose: (action: "keep_booked" | "cancel_all") => void;
+  onChoose: (action: Action) => void;
 }) {
   const [sent, setSent] = useState(false);
-  const choose = (a: "keep_booked" | "cancel_all") => {
+  const choose = (a: Action) => {
     setSent(true);
     onChoose(a);
   };
@@ -41,7 +45,23 @@ export function PartialFailureCard({
           </li>
         ))}
       </ul>
+      {payload.alternative && (
+        <p className="mb-3 text-sm">
+          Available instead: <strong>{payload.alternative.line}</strong>
+        </p>
+      )}
       <div className="flex flex-wrap gap-2">
+        {payload.alternative && (
+          <button
+            type="button"
+            disabled={sent}
+            onClick={() => choose("book_alternative")}
+            className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+          >
+            Book {payload.alternative.name} · {inr(payload.alternative.price)}
+            {payload.alternative.refund.amount_minor > 0 && <> · refund {inr(payload.alternative.refund)}</>}
+          </button>
+        )}
         <button
           type="button"
           disabled={sent}

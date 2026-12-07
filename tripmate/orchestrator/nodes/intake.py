@@ -89,7 +89,7 @@ async def route(state: TripState, config) -> dict:
             "budget_report": {}, "relaxations_applied": [], "radius_km": {}, "retry_count": 0,
             "approval_error": None, "selected": {}, "approved_total": None, "booking_key": None,
             "booking_refs": {}, "payment": None, "payment_error": None, "failed_item": None,
-            "compensation": None, "compensations_done": [], "target_booking": None, "cancel_refund": None, "context": {}, "policy_notes": [],
+            "compensation": None, "compensations_done": [], "swapped": {}, "target_booking": None, "cancel_refund": None, "context": {}, "policy_notes": [],
             "status": "routed"}
 
 

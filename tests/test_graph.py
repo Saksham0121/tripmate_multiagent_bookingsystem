@@ -3,6 +3,7 @@ import uuid
 from datetime import date
 from pathlib import Path
 
+import httpx
 import pytest
 from langchain_core.messages import HumanMessage
 from langgraph.checkpoint.memory import InMemorySaver
@@ -434,6 +435,79 @@ async def test_cancel_all_cancels_flight_and_refunds_everything(fakes):
     assert sorted(fakes["refunds"]) == [f"{bk}:refund:leg1", f"{bk}:refund:stay1"]
     total = fakes["refunds"][f"{bk}:refund:leg1"] + fakes["refunds"][f"{bk}:refund:stay1"]
     assert total == Money(**out["approved_total"])
+
+
+async def failed_on_second_hotel(fakes):
+    """The traveller picked the 2nd-cheapest hotel, so a cheaper ranked hotel fits what they already paid."""
+    fakes["set_request"](PACKAGE)
+    fakes["fail"].add("hotel")
+    g, c = graph(), cfg()
+    card = card_of(await start(g, c))
+    hotels = card["items"][1]["options"]
+    assert amount(hotels[0]).amount_minor < amount(hotels[1]).amount_minor
+    picks = {**first_picks(card), "stay1": hotels[1]["offer_id"]}
+    return g, c, hotels, card_of(await approve_and_pay(g, c, card, picks))
+
+
+async def test_hotel_failure_offers_a_ranked_hotel_within_what_was_paid(fakes):
+    _, _, hotels, pf = await failed_on_second_hotel(fakes)
+    alt = pf["alternative"]
+    assert alt["offer"]["offer_id"] == hotels[0]["offer_id"] and alt["name"] in pf["message"]
+    assert Money(**alt["price"]) == amount(hotels[0])
+    assert Money(**alt["refund"]) == amount(hotels[1]) - amount(hotels[0])
+    assert fakes["refunds"] == {} and fakes["cancels"] == {}  # still nothing undone before the answer
+
+
+async def test_no_alternative_when_every_other_hotel_costs_more(fakes):
+    *_, out = await book_package_with_failure(fakes)  # cheapest hotel picked
+    assert card_of(out)["alternative"] is None
+
+
+async def test_book_alternative_books_it_and_refunds_the_difference(fakes):
+    g, c, hotels, _ = await failed_on_second_hotel(fakes)
+    fakes["fail"].clear()
+    out = await run(g, Command(resume={"action": "book_alternative"}), c)
+    bk = out["booking_key"]
+    assert out["status"] == "booked" and sorted(out["booking_refs"]) == ["leg1", "stay1"]
+    assert fakes["confirm"][-1] == f"{bk}:stay1:alt"  # its own idempotency key, not the failed one
+    assert out["selected"]["stay1"]["offer_id"] == hotels[0]["offer_id"]
+    assert fakes["refunds"] == {f"{bk}:refund:stay1:diff": amount(hotels[1]) - amount(hotels[0])}
+    assert hotels[0]["name"] in out["messages"][-1].content and fakes["cancels"] == {}
+
+
+async def test_alternative_that_also_fails_asks_again_without_one(fakes):
+    g, c, hotels, _ = await failed_on_second_hotel(fakes)
+    pf = card_of(await run(g, Command(resume={"action": "book_alternative"}), c))
+    assert pf["type"] == "partial_failure" and pf["alternative"] is None  # one swap per item (bounded)
+    out = await run(g, Command(resume={"action": "keep_booked"}), c)
+    bk = out["booking_key"]
+    assert out["status"] == "partially_booked"
+    refunded = fakes["refunds"][f"{bk}:refund:stay1:diff"] + fakes["refunds"][f"{bk}:refund:stay1"]
+    assert refunded == amount(hotels[1])  # exactly what was paid for the hotel, never more
+
+
+async def test_book_alternative_without_an_offer_keeps_bookings(fakes):
+    g, c, _, _ = await book_package_with_failure(fakes)
+    out = await run(g, Command(resume={"action": "book_alternative"}), c)
+    assert out["status"] == "partially_booked" and fakes["cancels"] == {}
+
+
+async def test_transient_booking_error_is_retried_with_the_same_key(fakes, monkeypatch):
+    from tripmate.orchestrator.nodes import book
+    from tripmate.shared.a2a_client import AgentDirectory
+    monkeypatch.setattr(book, "RETRY_BACKOFF_S", 0)
+    real, seen = AgentDirectory._call_once, []
+
+    async def flaky(self, skill, payload, *a):
+        if skill == "book_item" and payload["key"].endswith("stay1") and not seen:
+            seen.append(payload["key"])
+            raise httpx.ReadTimeout("hotel provider slow")
+        return await real(self, skill, payload, *a)
+    monkeypatch.setattr(AgentDirectory, "_call_once", flaky)
+    fakes["set_request"](PACKAGE)
+    g, c = graph(), cfg()
+    out = await approve_and_pay(g, c, card_of(await start(g, c)))
+    assert seen and out["status"] == "booked" and len(fakes["confirm"]) == 2
 
 
 async def test_dismissing_the_question_keeps_bookings(fakes):

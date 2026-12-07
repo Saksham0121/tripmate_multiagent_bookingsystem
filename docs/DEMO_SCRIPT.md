@@ -53,7 +53,7 @@ Each switch is armed **for you only**, fires on your next matching call, and is 
    it ₹680 higher and shows the approval card again with the new price. Point: money never moves on a stale price
    (`reprice` in approve.py, `reprice_increase_total`).
 2. **Partial failure.** Arm *Hotel booking fails after the flight* → book flight + hotel → pay → "flight booked,
-   hotel failed: keep the flight or cancel everything?" → *Cancel everything* → flight cancelled, full refund. Point:
+   hotel failed: keep the flight or cancel everything?" → *Cancel everything* → flight cancelled, full refund. (Approve the 2nd hotel instead and the card also offers the cheaper ranked hotel: *Book it* → difference refunded, replacement booked.) Point:
    saga with ask-before-undo, every step idempotent ([book.py](../tripmate/orchestrator/nodes/book.py)).
 3. **Agent conflict.** Arm *Cheaper non-policy airline appears* → search the flight → a cheaper Akasa (QP) offer is
    removed with "not an approved airline (Travel Policy §2.1)". Point: policy > constraints > preferences > price,

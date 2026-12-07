@@ -95,9 +95,22 @@ async def test_thread_waiting_for_the_user_is_left_alone(env):
     pf = card_of(await run(g, Command(resume=await env["to_checkout"](g, c)), c))
     assert pf["type"] == "partial_failure"
     before = await env["fresh"]().aget_state(c)
-    assert (await env["sweep"]()) == {"resumed": 0, "waiting": 1, "done": 0, "gave_up": 0, "failed": 0}
+    assert (await env["sweep"]()) == {"resumed": 0, "waiting": 1, "done": 0, "gave_up": 0, "failed": 0, "timed_out": 0}
     after = await env["fresh"]().aget_state(c)
     assert after.next == before.next == ("partial_failure",) and after.values == before.values
+
+
+async def test_unanswered_partial_failure_is_cancelled_after_the_timeout(env):
+    sandbox.FAIL_NEXT.add("hotel")
+    g, c = env["fresh"](), env["c"]
+    assert card_of(await run(g, Command(resume=await env["to_checkout"](g, c)), c))["type"] == "partial_failure"
+    swept = await sweeper.sweep_once(env["pool"], env["fresh"](), stale_s=0, every_s=0, answer_timeout_s=0)
+    assert swept["timed_out"] == 1
+    state = (await env["fresh"]().aget_state(c)).values
+    assert state["status"] == "refunded" and "didn't hear back" in state["messages"][-1].content
+    bookings, pays = await ledger(env["pool"], state["booking_key"])
+    assert pays[0]["refunded_minor"] == pays[0]["amount_minor"]  # everything back, once
+    assert "CANCELLED" in {b["status"] for b in bookings}  # the flight was cancelled
 
 
 async def test_interrupted_compensation_is_finished_once(env, monkeypatch):
