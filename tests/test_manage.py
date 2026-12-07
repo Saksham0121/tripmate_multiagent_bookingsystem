@@ -16,6 +16,7 @@ from tests.test_hotel_agent import HOTELS
 from tripmate.agents.booking_agent import payments, sandbox
 from tripmate.agents.booking_agent import sandbox_pay as gw
 from tripmate.agents.flight_agent import serpapi
+from tripmate.agents.preference_agent import memory
 from tripmate.agents.price_agent.pricing import offer_price
 from tripmate.orchestrator import router
 from tripmate.orchestrator.graph import build_graph
@@ -135,6 +136,20 @@ async def test_cancel_my_delhi_hotel_refunds_once(setup):
     again = await setup["say"](CANCEL_DELHI_HOTEL)
     assert again["status"] == "not_found"
     assert (await one(pool, "SELECT count(*) n FROM refunds WHERE idempotency_key LIKE %s", f"cancel:{ref}%"))["n"] == 1
+
+
+async def test_cancelled_hotel_is_no_longer_a_past_stay(setup):
+    pool, me = setup["pool"], setup["user"]
+    ref, _ = await paid_booking(pool, me, HOTEL)
+    kept, _ = await paid_booking(pool, me, HOTEL2)
+    other = f"u-{uuid.uuid4()}"
+    for user, r, offer in ((me, ref, HOTEL), (me, kept, HOTEL2), (other, ref, HOTEL)):  # same ref, another user
+        await memory.save_hotel_stay(pool, user, r, offer, "Delhi")
+    assert card(await setup["say"](CANCEL_DELHI_HOTEL))["type"] == "choose_booking"  # two Delhi hotels
+    assert card(await setup["resume"]({"booking_ref": ref}))["type"] == "approve_cancel"
+    assert (await setup["resume"]({"action": "approve"}))["status"] == "booking_cancelled"
+    assert [m.source_ref for m in await memory.list_memories(pool, me)] == [kept]
+    assert len(await memory.list_memories(pool, other)) == 1
 
 
 async def test_flight_cancel_keeps_the_fee(setup):

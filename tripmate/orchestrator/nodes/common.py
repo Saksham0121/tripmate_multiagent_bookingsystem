@@ -1,6 +1,7 @@
 """Helpers shared by orchestrator nodes."""
 
 import json
+import logging
 from datetime import timedelta
 
 from langchain_core.messages import AIMessage
@@ -19,6 +20,17 @@ from tripmate.shared.schemas import (
 
 MAX_OPTIONS = 5
 ITEM = TypeAdapter(TripItem)
+
+
+log = logging.getLogger(__name__)
+
+
+async def forget_stay(agents, ref: str, user_id: str) -> None:
+    """After a cancellation: drop its "past stay" memory. Best effort: the cancellation and refund already stand."""
+    try:
+        await agents.call("forget_stay", {"booking_ref": ref}, user_id=user_id)
+    except Exception:  # noqa: BLE001 - memory cleanup must never fail a cancellation
+        log.warning("stay %s not forgotten after cancellation", ref)
 
 
 def done(state: TripState, text: str, status: str) -> dict:

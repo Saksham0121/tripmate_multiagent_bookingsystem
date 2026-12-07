@@ -31,6 +31,9 @@ def app(pool, url: str):
                                      inp.get("near"))
         return {}
 
+    async def forget_stay(inp, ctx):
+        return {"forgotten": await memory.forget_stay(pool, _user(ctx), inp["booking_ref"])}
+
     async def save_preferences(inp, ctx):
         saved = await memory.save_preferences(pool, _user(ctx), [Preference.model_validate(p) for p in inp["preferences"]])
         return {"saved": saved}
@@ -45,6 +48,7 @@ def app(pool, url: str):
         Skill("find_reference", "Resolve 'my Goa trip' to a stored stay.", "memory.read", find_reference),
         Skill("rank_like", "Rank hotels by similarity to a stored stay, with reasons.", "memory.read", rank_like),
         Skill("save_hotel_stay", "Remember a booked stay (once per booking).", "memory.write", save_hotel_stay),
+        Skill("forget_stay", "Forget the stay of a cancelled booking.", "memory.write", forget_stay),
         Skill("save_preferences", "Remember the user's preferences.", "memory.write", save_preferences),
         Skill("list_memories", "Everything remembered about the user.", "memory.read", list_memories),
         Skill("delete_memory", "Forget one memory.", "memory.write", delete_memory),

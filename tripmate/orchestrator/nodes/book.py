@@ -22,6 +22,7 @@ from tripmate.agents.price_agent.pricing import ZERO, offer_price
 from tripmate.orchestrator.nodes import intake
 from tripmate.orchestrator.nodes.common import (
     done,
+    forget_stay,
     item_label,
     offer_line,
     offer_of,
@@ -216,6 +217,7 @@ def make_compensate(agents):
                 # The provider failure is ours, so the traveller gets the full price back (no fare-rule fee).
                 await agents.call("cancel_booking", {"booking_ref": ref, "refund": _amount(state, item_id).model_dump(),
                                                      "key": f"{key}:cancel:{item_id}"}, user_id=user_id)
+                await forget_stay(agents, ref, user_id)
                 done_steps.append(f"cancelled {ref}")
         to_refund = booking_order(state) if cancel_all else [i for i in booking_order(state) if i not in refs]
         for item_id in to_refund:

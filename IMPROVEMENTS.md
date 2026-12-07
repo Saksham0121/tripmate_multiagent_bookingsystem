@@ -4,6 +4,8 @@ A running summary of the work done on TripMate, newest first. One bullet per cha
 
 ## 2026-12-07
 
+- **A cancelled hotel no longer stays in Preferences as a "Past stay".** TripMate saves each booked hotel so you can later say "same kind of hotel as my Delhi trip". Cancelling the booking used to leave that entry behind, so TripMate could compare new hotels with a stay that never happened. Cancelling now removes it, both when you cancel yourself and when TripMate cancels everything after a failed booking. Checked with a new automated test (393 pass).
+
 - **A request from Claude now survives signing in, and signing in no longer gets stuck.** Opening a "continue in TripMate" link while signed out used to land on the chat after sign-in with the request gone. The request is now kept through sign-in. Only its text travels with you, and sign-in always returns to the chat page, so it can't be used to redirect anywhere else. Sign-in itself could also hang on the login page after a correct password, so it now loads the chat page fully. Checked in the browser as Alice: signed out, opened the link, signed in, and the request was waiting.
 
 - **TripMate can now be used from Claude Desktop or Claude Code (MCP server, v2).** A new local server gives Claude 12 TripMate tools:

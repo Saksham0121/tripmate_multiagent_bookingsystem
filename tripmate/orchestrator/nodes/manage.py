@@ -17,7 +17,7 @@ from langgraph.types import Command, interrupt
 
 from tripmate.agents.booking_agent import payments, sandbox
 from tripmate.agents.price_agent import pricing
-from tripmate.orchestrator.nodes.common import done, receipt, receipt_item, request_of
+from tripmate.orchestrator.nodes.common import done, forget_stay, receipt, receipt_item, request_of
 from tripmate.orchestrator.ranking import TIME_WINDOWS
 from tripmate.shared import geo
 from tripmate.shared.schemas import BookingView, FlightItem, FlightOffer, Money, TripRequest
@@ -169,6 +169,7 @@ def make_cancel_booking(agents):
         key = f"cancel:{b.booking_ref}"  # one cancellation and one refund per booking, whatever re-runs
         await agents.call("cancel_booking", {"booking_ref": b.booking_ref, "refund": refund.model_dump(), "key": key},
                           user_id=_user(config))
+        await forget_stay(agents, b.booking_ref, _user(config))
         fee = b.price - refund if refund.amount_minor < b.price.amount_minor else Money(amount_minor=0)
 
         def card(note: str | None = None) -> str:

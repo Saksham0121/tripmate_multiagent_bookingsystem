@@ -77,6 +77,15 @@ async def save_hotel_stay(pool: AsyncConnectionPool, user_id: str, booking_ref: 
              offer.amenities, offer.rating, booking_ref, vector_literal(v)))
 
 
+async def forget_stay(pool: AsyncConnectionPool, user_id: str, booking_ref: str) -> bool:
+    """A cancelled booking is not a past stay: "like my Delhi trip" must never match it."""
+    async with pool.connection() as conn:
+        row = await (await conn.execute(
+            "DELETE FROM user_memory WHERE user_id=%s AND kind='hotel_stay' AND source_ref=%s RETURNING id",
+            (user_id, booking_ref))).fetchone()
+    return row is not None
+
+
 def _memory(row: dict) -> Memory:
     return Memory.model_validate({**row, "hints": row.get("hints") or {}})
 
