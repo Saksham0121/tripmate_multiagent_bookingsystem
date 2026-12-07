@@ -4,7 +4,7 @@ A running summary of the work done on TripMate, newest first. One bullet per cha
 
 ## Highlights
 
-One idea runs through all of these: **the LLM proposes, code decides.** Wherever a model's mistake could cost money, book something twice or leak data, a code check stands behind it, and a test proves it. That's 404 automated tests, and every item below was also run live.
+One idea runs through all of these: **the LLM proposes, code decides.** Wherever a model's mistake could cost money, book something twice or leak data, a code check stands behind it, and a test proves it. That's 406 automated tests, and every item below was also run live.
 
 **Opening the system to AI agents, safely**
 - **An MCP server, so Claude can use TripMate.** Claude Desktop and Claude Code get 12 tools (search, policy, trips, preferences, planning), built with least privilege:
@@ -38,6 +38,11 @@ One idea runs through all of these: **the LLM proposes, code decides.** Wherever
 
 ### 2026-12-07
 
+- **Booking answers are now a detailed card, not a text list.** Asking about your trips shows a card with a one-line summary on top, such as "4 hotels in 3 cities · 4 upcoming" or "Your hotel X is in Mumbai". Bookings are grouped by city.
+  - **Each booking** shows what it is, its dates (and times for flights or nights for hotels), its price and its status. Selecting it opens the full details: check-in and check-out, nightly price, reference, amenities, flight times and passengers, and any refund.
+  - **Upcoming trips come first.** Cancelled, changed and past ones sit at the bottom of each city, dimmed.
+  - **Built from the booking records, never from the AI.** Claude gets the same answer as plain text.
+  - **Checked** with automated tests (406 pass) and live as Alice.
 - **Ask about your bookings in plain words.** "In which city is my hotel booked in?" used to dump every booking. Now TripMate answers the question:
   - **one hotel:** "Your hotel X is in Delhi";
   - **several hotels:** grouped by city;

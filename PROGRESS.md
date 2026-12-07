@@ -269,6 +269,15 @@ Hotel cities come from the nearest known airport within 50 km (`geo.city_near`).
 
 **Booking lookup in Claude (owner request):** MCP `list_trips` now takes optional `kind`, `city` (normalised, so "Bombay" means Mumbai; a flight matches its destination city) and `confirmed_only`. `list_trips` and `get_trip` add `city` to each booking, using the same `manage.city_of` as the web app. Claude keeps the conversation context itself. New test in test_mcp (filters, cancelled hotel excluded, city on `get_trip`); offline 404 passed, ruff clean. Real stdio as Alice: kind=hotel + confirmed_only gave her 4 hotels with cities (Mumbai, Delhi, Goa); city=Delhi gave the 2 Delhi ones. Claude sessions need an app restart to get the new arguments.
 
+**Trips card (owner request: more detailed, better presented):** booking answers (`trips` node: by ref, full list, filtered) now carry a `trips` receipt with each booking's offer snapshot, kind, city, title, dates, status, refund and passengers, plus a headline such as "4 hotels in 3 cities · 4 upcoming" or "Your hotel X is in Mumbai". It is built from the ledger only. The text answer stays as the fallback.
+- **Web (`TripsCard` in ReceiptCard.tsx):** bookings are grouped by city. Each is a one-line summary (what, dates and times or nights, price, status badge) that expands to the full receipt details. Active upcoming bookings come first; past, cancelled and changed ones come last, dimmed. A single result opens already expanded.
+- **Fixed on the way:** the chat's `prose` styles added bullets and large headings to cards. Both cards are now `not-prose`. Older flights with no route in their snapshot get their city from the title.
+- **Claude:** MCP `plan_trip`/`continue_trip` replies have the card data stripped (`gate.RECEIPT`), so Claude gets plain text.
+
+**Tests:** 406 passed, ruff, `tsc` and eslint clean. API and web rebuilt. Live as Alice: "in which city is my hotel booked in?" shows 4 hotels in Mumbai, Delhi and Goa, and they expand to check-in/out, nights, price per night, reference and amenities. "show all my trips" shows 16 bookings in 4 cities with inactive ones last. One old flight whose record has no route shows under "Other".
+
+**Moved:** `IMPROVEMENTS.md` is now `improvements/report7Dec.md` (owner request).
+
 **Next:** push `phase-5` when asked.
 
 ### 2026-12-07 (session 15): Phase 5, MCP server (v2)
