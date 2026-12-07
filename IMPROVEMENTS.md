@@ -2,7 +2,40 @@
 
 A running summary of the work done on TripMate, newest first. One bullet per change: what was wrong or missing, what changed, and how it was checked.
 
-## 2026-12-07
+## Highlights
+
+One idea runs through all of these: **the LLM proposes, code decides.** Wherever a model's mistake could cost money, book something twice or leak data, a code check stands behind it, and a test proves it. That's 397 automated tests, and every item below was also run live.
+
+**Opening the system to AI agents, safely**
+- **An MCP server, so Claude can use TripMate.** Claude Desktop and Claude Code get 12 tools (search, policy, trips, preferences, planning), built with least privilege:
+  - Claude's server signs its requests with its own token issuer and secret. The agents check its scopes themselves, so a compromised server still can't book, pay or cancel.
+  - Every booking still stops at a human approval in the web app.
+  - Calls have per-minute and daily limits, every call is logged with its arguments hashed, and every call is traced.
+  - 26 tests cover it, including a real stdio connection.
+- **A safe hand-off from Claude to the web app.** The link Claude gives keeps the request and the chosen options through sign-in, with no open-redirect risk. The options travel as validated ids, and those ids are deterministic, so Claude's choice matches the web app's own run.
+
+**Reliability and money**
+- **Partial-failure handling across agents (the saga pattern).** For example, the flight books but the hotel fails:
+  - Only network errors are retried, with the same idempotency key, so a retry can never charge or book twice.
+  - TripMate offers a replacement hotel, but only one that costs no more than what was already paid, and it never takes a new payment.
+  - If the user doesn't answer within 15 minutes, TripMate cancels everything automatically.
+  - All four outcomes were checked against the ledger: one charge each, and the right refund.
+- **No duplicate bookings in follow-ups.** "Also book a hotel" used to offer the already-booked flight again. Booked items are now removed in code rather than trusted to the model.
+- **Receipts built from the ledger, not the LLM.** Booking and cancellation cards show the record of what happened, and the card data is escaped so provider text can't inject markup.
+
+**Conversation correctness**
+- **A search can't quietly become a booking.** A code check stops a refinement like "only after 6pm" from moving to booking unless the user asks to book. A test fails without it.
+- **Clarifying answers fill the field that was asked.** The model now sees its own questions alongside the replies, which fixed answers being misread (for example, a home city taken as the hotel location).
+- **Chats survive reloads, and stay private.** The conversation and any pending approval come back after a reload, scoped to the signed-in user. A test showed one user can't replay another user's chat.
+
+**Data integrity and operations**
+- **Memory stays consistent with bookings.** Cancelling a booking now removes its "past stay" memory, so personalisation never learns from a trip that didn't happen. A memory failure can't undo a cancellation that already went through.
+- **Recovering from a stale upstream cache.** When the search API serves an empty, cached result, TripMate retries once with the cache turned off.
+- **Cost control.** An optional per-booking address lookup is now behind a setting, saving API quota on the free tier.
+
+## Full log
+
+### 2026-12-07
 
 - **The web chat now survives a page reload.** Reloading used to start an empty chat, losing the conversation and any approval card waiting for you. The chat now comes back as it was, including an open approval card that still works. A new **New chat** button starts over. Each user only ever gets their own chat back. Limit: restarting the web server still clears chats. Checked in the browser: reload keeps the chat, the card still approves or cancels, and another test user asking for Alice's chat gets nothing.
 - **Narrowing a search no longer turns it into a booking.** After "search flights Delhi to Mumbai", replying "only after 6pm" used to jump to an approval card as if you'd asked to book. It now shows the narrowed search results. Saying book, reserve, buy, confirm, pay, go ahead or proceed, or picking an option, still moves to booking. Checked with a new automated test (fails without the fix) and live in the browser.
