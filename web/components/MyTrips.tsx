@@ -1,21 +1,36 @@
 "use client";
 
+import { CalendarClock, History } from "lucide-react";
 import { useEffect, useState } from "react";
-import { inr } from "@/components/ApprovalCard";
-import { bookingLine, type Booking } from "@/components/ManageCards";
+import type { Booking } from "@/components/ManageCards";
+import { TripRow, type TripItem } from "@/components/ReceiptCard";
 
-const STATUS_STYLE: Record<Booking["status"], string> = {
-  CONFIRMED: "bg-green-100 text-green-900",
-  CHANGED: "bg-zinc-200 text-zinc-800",
-  CANCELLED: "bg-zinc-200 text-zinc-800",
-  FAILED: "bg-red-100 text-red-900",
-  PENDING: "bg-amber-100 text-amber-900",
-};
+// /api/trips adds these to each ledger row.
+type TripBooking = Booking & { item: TripItem["offer"]; city: string | null; passengers: number | null };
+
+function toItem(b: TripBooking, today: string): TripItem {
+  return {
+    ref: b.booking_ref,
+    status: b.status,
+    amount: b.price,
+    offer: b.item,
+    kind: b.kind,
+    title: b.title,
+    city: b.city,
+    starts_on: b.starts_on,
+    upcoming: b.starts_on >= today,
+    refund: b.refund,
+    passengers: b.passengers,
+  };
+}
+
+const ACTION =
+  "rounded-lg border border-line px-3 py-1.5 text-sm transition-colors hover:bg-sunken focus-visible:outline-2 focus-visible:outline-offset-2";
 
 // Bookings come from the ledger via /api/trips. Cancel/Change start a chat request, so the agent still quotes the
 // refund or fare difference and asks for approval before any money moves.
 export function MyTrips({ onAsk }: { onAsk: (text: string) => void }) {
-  const [trips, setTrips] = useState<Booking[] | null>(null);
+  const [trips, setTrips] = useState<TripBooking[] | null>(null);
   const [error, setError] = useState(false);
 
   useEffect(() => {
@@ -26,51 +41,67 @@ export function MyTrips({ onAsk }: { onAsk: (text: string) => void }) {
   }, []);
 
   if (error) return <p className="p-4 text-sm text-red-800">Couldn&apos;t load your trips. Try again in a moment.</p>;
-  if (!trips) return <p className="p-4 text-sm">Loading your trips…</p>;
-  if (trips.length === 0) return <p className="p-4 text-sm">No bookings yet. Book something in the chat.</p>;
+  if (!trips) return <p className="p-4 text-sm text-muted">Loading your trips…</p>;
+  if (trips.length === 0) return <p className="p-4 text-sm text-muted">No bookings yet. Book something in the chat.</p>;
+
   const today = new Date().toISOString().slice(0, 10);
+  const items = trips.map((b) => toItem(b, today));
+  const upcoming = items.filter((i) => i.status === "CONFIRMED" && i.upcoming);
+  upcoming.sort((a, b) => a.starts_on.localeCompare(b.starts_on)); // soonest first
+  const rest = items.filter((i) => !upcoming.includes(i));
+  rest.sort((a, b) => b.starts_on.localeCompare(a.starts_on)); // latest first
+  const cities = new Set(upcoming.map((i) => i.city).filter(Boolean));
+
+  const actions = (i: TripItem) => (
+    <>
+      {i.kind === "flight" && (
+        <button type="button" onClick={() => onAsk(`Change booking ${i.ref}`)} className={ACTION}>
+          Change date
+        </button>
+      )}
+      <button type="button" onClick={() => onAsk(`Cancel booking ${i.ref}`)} className={ACTION}>
+        Cancel booking
+      </button>
+    </>
+  );
+
   return (
-    <ul className="space-y-2 overflow-y-auto py-4">
-      {trips.map((b) => {
-        const active = b.status === "CONFIRMED" && b.starts_on >= today;
-        return (
-          <li
-            key={b.booking_ref}
-            className="flex flex-wrap items-center gap-3 rounded-lg border border-zinc-200 bg-white p-3 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
-          >
-            <span className="min-w-0 flex-1">
-              <span className="block font-semibold">
-                {b.booking_ref} · {b.kind === "flight" ? "Flight" : "Hotel"}
-              </span>
-              <span className="block text-zinc-600 dark:text-zinc-400">
-                {bookingLine(b)}
-                {b.refund && ` · refunded ${inr(b.refund)}`}
-              </span>
-            </span>
-            <span className={`rounded px-2 py-0.5 text-xs font-medium ${STATUS_STYLE[b.status]}`}>{b.status}</span>
-            {active && (
-              <span className="flex gap-2">
-                {b.kind === "flight" && (
-                  <button
-                    type="button"
-                    onClick={() => onAsk(`Change booking ${b.booking_ref}`)}
-                    className="rounded-lg border border-zinc-300 px-3 py-1.5 hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
-                  >
-                    Change date
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => onAsk(`Cancel booking ${b.booking_ref}`)}
-                  className="rounded-lg border border-zinc-300 px-3 py-1.5 hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
-                >
-                  Cancel
-                </button>
-              </span>
-            )}
-          </li>
-        );
-      })}
-    </ul>
+    <div className="space-y-8 overflow-y-auto pb-6">
+      <section aria-label="Upcoming">
+        <h2 className="mb-1 flex items-center gap-2 text-base font-semibold">
+          <CalendarClock aria-hidden className="size-4 text-muted" strokeWidth={1.75} />
+          Upcoming
+        </h2>
+        <p className="mb-3 text-sm text-muted">
+          {upcoming.length === 0
+            ? "Nothing coming up."
+            : `${upcoming.length} booking${upcoming.length === 1 ? "" : "s"}${
+                cities.size ? ` in ${[...cities].join(", ")}` : ""
+              }. Select one to see its details, change or cancel it.`}
+        </p>
+        <ul className="space-y-2">
+          {upcoming.map((i) => (
+            <li key={i.ref}>
+              <TripRow item={i} open={false} actions={actions(i)} showCity />
+            </li>
+          ))}
+        </ul>
+      </section>
+      {rest.length > 0 && (
+        <section aria-label="Past and cancelled">
+          <h2 className="mb-3 flex items-center gap-2 text-base font-semibold">
+            <History aria-hidden className="size-4 text-muted" strokeWidth={1.75} />
+            Past and cancelled
+          </h2>
+          <ul className="space-y-2">
+            {rest.map((i) => (
+              <li key={i.ref}>
+                <TripRow item={i} open={false} showCity />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
   );
 }

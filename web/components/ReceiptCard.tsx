@@ -30,7 +30,7 @@ type Hotel = {
 };
 type Item = { ref: string | null; status: Status; amount: Money; offer: Flight | Hotel };
 // A booking in a trips card ("which city is my hotel in?"): built from the ledger, never by the LLM.
-type TripItem = Item & {
+export type TripItem = Item & {
   kind: "flight" | "hotel";
   title?: string; // from the ledger, e.g. "IndiGo 6E 656 BOM→DEL" (absent in cards sent before it was added)
   city: string | null;
@@ -208,7 +208,17 @@ const shortDay = (iso: string) =>
   new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" });
 
 // One line per booking: what, when, how much, status. Opens to the full details (same blocks as a receipt).
-function TripRow({ item, open }: { item: TripItem; open: boolean }) {
+export function TripRow({
+  item,
+  open,
+  actions,
+  showCity = false,
+}: {
+  item: TripItem;
+  open: boolean;
+  actions?: React.ReactNode;
+  showCity?: boolean; // rows not already under a city heading (My Trips)
+}) {
   const o = item.offer;
   const flight = isFlight(o) ? o : null;
   const hotel = isFlight(o) ? null : o;
@@ -231,8 +241,9 @@ function TripRow({ item, open }: { item: TripItem; open: boolean }) {
           <Icon aria-hidden className={`size-4 ${flight ? "-rotate-45" : ""}`} strokeWidth={1.75} />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-medium">{title}</span>
+          <span className="line-clamp-2 block text-sm font-medium">{title}</span>
           <span className="block text-xs text-muted tabular-nums">
+            {showCity && item.city && `${item.city} · `}
             {when}
             {!item.upcoming && " · Past"}
           </span>
@@ -260,6 +271,7 @@ function TripRow({ item, open }: { item: TripItem; open: boolean }) {
             <Row label="Refunded" value={inr(item.refund)} />
           </div>
         )}
+        {actions && <div className="mt-3 flex flex-wrap gap-2 border-t border-line pt-3">{actions}</div>}
       </div>
     </details>
   );
