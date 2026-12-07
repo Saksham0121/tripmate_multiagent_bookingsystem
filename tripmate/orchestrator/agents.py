@@ -36,7 +36,7 @@ ERRORS: dict[str, type[Exception]] = {
     "EmbeddingError": EmbeddingError, "LLMUnavailableError": LLMUnavailableError, "PermissionError": PermissionError,
 }
 # Reads and quotes only: safe to retry once after a transport error. Never creates/cancels/refunds (RULES.md #9).
-RETRY = frozenset({"search_flights", "search_hotels", "reprice_flight", "reprice_hotel", "check_budgets",
+RETRY = frozenset({"search_flights", "search_hotels", "reprice_flight", "reprice_hotel", "hotel_address", "check_budgets",
                    "refund_quote", "change_quote", "get_booking", "list_bookings", "payment_for", "recall_hints",
                    "find_reference", "rank_like", "list_memories", "get_rules", "list_notifications"})
 

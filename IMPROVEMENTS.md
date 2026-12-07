@@ -4,6 +4,7 @@ A running summary of the work done on TripMate, newest first. One bullet per cha
 
 ## 2026-12-07
 
+- **Hotel cards now show a short address**, e.g. "Satya Nagar, Bamanwada, Andheri East, Mumbai". Google's hotel search results don't include addresses, so TripMate looks up the address once for the hotel being booked (one extra SerpApi search per hotel booking) and saves it with the booking. Cancellation cards show it too. If the lookup fails, the booking goes ahead without it. Checked with new automated tests (365 pass) and a live hotel booking.
 - **Booking and cancellation results now show as detailed cards.** They used to be one line of text. Each card shows:
   - **Flights:** airline and flight number, departure and arrival times and airports, duration, stops, date, passengers, booking reference and fare.
   - **Hotels:** name, stars, rating, distance, check-in and check-out dates, nights, nightly price, amenities, booking reference and total.

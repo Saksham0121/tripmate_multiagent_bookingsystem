@@ -1,7 +1,7 @@
 "use client";
 
 import { CopilotChatAssistantMessage } from "@copilotkit/react-core/v2";
-import { BedDouble, CircleCheck, CircleX, Plane, TriangleAlert } from "lucide-react";
+import { BedDouble, CircleCheck, CircleX, MapPin, Plane, TriangleAlert } from "lucide-react";
 import type { ComponentProps } from "react";
 import { inr } from "@/components/ApprovalCard";
 
@@ -26,6 +26,7 @@ type Hotel = {
   distance_km: number | null;
   price_per_night: Money;
   amenities: string[];
+  address?: string | null; // short address, looked up when the hotel was booked
 };
 type Item = { ref: string | null; status: Status; amount: Money; offer: Flight | Hotel };
 type Receipt = {
@@ -153,6 +154,12 @@ function HotelBlock({ item, hotel }: { item: Item; hotel: Hotel }) {
   return (
     <>
       <ItemHeader item={item} icon={<BedDouble aria-hidden className="size-4" strokeWidth={1.75} />} title={hotel.name} />
+      {hotel.address && (
+        <p className="mb-1 flex items-start gap-1.5 text-sm">
+          <MapPin aria-hidden className="mt-0.5 size-3.5 shrink-0 text-muted" strokeWidth={1.75} />
+          {hotel.address}
+        </p>
+      )}
       {facts.length > 0 && <p className="mb-2 text-sm text-muted">{facts.join(" · ")}</p>}
       <div className="space-y-1">
         <Row label="Check-in" value={day(hotel.check_in)} />

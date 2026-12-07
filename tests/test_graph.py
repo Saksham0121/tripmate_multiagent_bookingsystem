@@ -90,6 +90,10 @@ def fakes(monkeypatch):
     monkeypatch.setattr(serpapi, "search_flights", fake_flights)
     monkeypatch.setattr(serpapi_hotels, "search_hotels", fake_hotels)
     monkeypatch.setattr(sandbox, "confirm", fake_confirm)
+
+    async def fake_address(offer):
+        return "Plot 5, Mahipalpur, New Delhi"
+    monkeypatch.setattr(serpapi_hotels, "hotel_address", fake_address)
     set_request(REQ)
     calls["set_request"] = set_request
     return calls
@@ -160,6 +164,15 @@ def test_receipt_cannot_be_closed_by_provider_text():
     from tripmate.orchestrator.nodes.common import receipt
     text = receipt("booked", [{"offer": {"name": "Evil --> <script>"}}])
     assert text.count("-->") == 1 and receipt_of(text)["items"][0]["offer"]["name"] == "Evil --> <script>"
+
+
+async def test_booked_hotel_carries_its_short_address(fakes):
+    fakes["set_request"](PACKAGE)
+    g, c = graph(), cfg()
+    out = await approve_and_pay(g, c, card_of(await start(g, c)))
+    hotel = receipt_of(out["messages"][-1].content)["items"][1]["offer"]
+    assert out["status"] == "booked" and hotel["address"] == "Plot 5, Mahipalpur, New Delhi"
+    assert out["selected"]["stay1"]["address"] == "Plot 5, Mahipalpur, New Delhi"  # saved with the booking too
 
 
 async def test_hotel_after_a_booked_flight_offers_only_the_hotel(fakes):

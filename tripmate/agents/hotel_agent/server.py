@@ -15,7 +15,11 @@ def app(pool, url: str):
 
     async def reprice_hotel(inp, ctx):
         return {"price": (await sandbox.reprice(HotelOffer.model_validate(inp["offer"]))).model_dump()}
+
+    async def hotel_address(inp, ctx):
+        return {"address": await serpapi_hotels.hotel_address(HotelOffer.model_validate(inp["offer"]))}
     return make_agent_app(NAME, "Searches hotels near an airport or place and re-prices hotel offers.", url, [
         Skill("search_hotels", "Search hotels for one stay.", SCOPE, search_hotels, ["near DEL airport, 15 Dec, 1 night"]),
         Skill("reprice_hotel", "Current price of a hotel offer.", SCOPE, reprice_hotel),
+        Skill("hotel_address", "Short street address of a hotel offer.", SCOPE, hotel_address),
     ])

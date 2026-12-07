@@ -99,3 +99,27 @@ def test_unlocated_listing_not_called_near():
     assert filter_hotels([nowhere], ITEM, radius_km=50) == []
     elsewhere = ITEM.model_copy(update={"near": "Connaught Place"})  # not a known point: no distance filter
     assert filter_hotels([nowhere], elsewhere, radius_km=5) == [nowhere]
+
+
+def test_short_address_keeps_the_local_part():
+    full = ("Chhatrapati Shivaji International, 70-C, Nehru Rd, Navpada, Airport Area, Vile Parle, Mumbai, "
+            "Maharashtra 400099, India")
+    assert sh.short_address(full) == "Navpada, Airport Area, Vile Parle, Mumbai"
+    assert sh.short_address("Plot 5, Mahipalpur, New Delhi, Delhi 110037, India") == "Plot 5, Mahipalpur, New Delhi"
+    assert sh.short_address(None) is None and sh.short_address("  ") is None
+
+
+def test_offers_keep_the_property_token_for_the_address_lookup():
+    assert all(h.property_token for h in HOTELS)
+
+
+async def test_hotel_address_looks_up_the_property_once(monkeypatch):
+    seen = []
+
+    async def fake_search(params, what):
+        seen.append(params)
+        return {"address": "Plot 5, Mahipalpur, New Delhi, Delhi 110037, India"}
+    monkeypatch.setattr(client, "search", fake_search)
+    assert await sh.hotel_address(HOTELS[0]) == "Plot 5, Mahipalpur, New Delhi"
+    assert seen[0]["property_token"] == HOTELS[0].property_token and seen[0]["check_in_date"] == "2026-12-15"
+    assert await sh.hotel_address(HOTELS[0].model_copy(update={"property_token": None})) is None

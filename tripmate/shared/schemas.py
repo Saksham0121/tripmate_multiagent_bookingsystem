@@ -115,6 +115,8 @@ class HotelOffer(BaseModel):
     distance_km: float | None
     amenities: list[str]
     description: str  # untrusted provider text: sanitised, never put in an LLM prompt (RULES.md #15)
+    property_token: str | None = None  # Google Hotels id, for the address lookup at booking time
+    address: str | None = None         # short address, looked up only for the hotel being booked
 
 
 class BookingView(BaseModel):

@@ -60,6 +60,10 @@ class HotelAgent(BaseAgent):
     async def _run(self, ctx):
         data = _payload(ctx)
         inp = json.loads(data.get("input_json") or "{}")
+        if data.get("skill") == "hotel_address":
+            address = await serpapi_hotels.hotel_address(HotelOffer.model_validate(inp["offer"]))
+            yield self._reply(ctx, "hotel_address", {"address": address})
+            return
         if data.get("skill") == "reprice_hotel":
             price = await sandbox.reprice(HotelOffer.model_validate(inp["offer"]))
             yield self._reply(ctx, "reprice_hotel", {"price": price.model_dump()})
@@ -86,7 +90,8 @@ class HotelAgent(BaseAgent):
 
 SKILLS = [Skill("search_hotels", "Search hotels for one stay; may ask a tie-break question.", SCOPE, None,
                 ["near DEL airport, 15 Dec, 1 night"]),
-          Skill("reprice_hotel", "Current price of a hotel offer.", SCOPE, None)]
+          Skill("reprice_hotel", "Current price of a hotel offer.", SCOPE, None),
+          Skill("hotel_address", "Short street address of a hotel offer.", SCOPE, None)]
 
 
 class _StartOnFirstRequest:

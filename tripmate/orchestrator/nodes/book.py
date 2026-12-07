@@ -74,6 +74,18 @@ def _key(state: TripState, item_id: str) -> str:
     return f"{state['booking_key']}:{item_id}" + (":alt" if item_id in (state.get("swapped") or {}) else "")
 
 
+async def _with_address(agents, offer: dict, user_id: str) -> dict:
+    """The booked hotel's short address, saved in the booking snapshot. Best effort: never blocks a booking."""
+    if "flight_numbers" in offer or offer.get("address"):
+        return offer
+    try:
+        address = (await agents.call("hotel_address", {"offer": offer}, user_id=user_id))["address"]
+    except Exception as e:  # noqa: BLE001 - an address is nice to have; the booking must go ahead without it
+        log.warning("hotel address lookup failed: %s", type(e).__name__)
+        return offer
+    return {**offer, "address": address} if address else offer
+
+
 async def _book_item(agents, state: TripState, item_id: str, user_id: str) -> str:
     payload = {"offer": state["selected"][item_id], "key": _key(state, item_id),
                "amount": _amount(state, item_id).model_dump(), "payment_keys": [state["booking_key"]]}
@@ -110,14 +122,16 @@ def make_book(agents, remember: bool = True):
             return await apply_change(agents, state, config)
         user_id = user_of(config)
         refs = dict(state.get("booking_refs") or {})
+        state = {**state, "selected": dict(state["selected"])}  # local copy: addresses are added below
         for item_id in booking_order(state):
             if item_id in refs:
                 continue  # already booked before a crash/resume
+            state["selected"][item_id] = await _with_address(agents, state["selected"][item_id], user_id)
             try:
                 refs[item_id] = await _book_item(agents, state, item_id, user_id)
             except sandbox.ProviderError as e:
                 return Command(goto="partial_failure",
-                               update={"booking_refs": refs, "failed_item": {"item_id": item_id, "reason": str(e)}})
+                               update={"booking_refs": refs, "selected": state["selected"], "failed_item": {"item_id": item_id, "reason": str(e)}})
             if remember:
                 await _remember_stay(agents, state, user_id, item_id, refs[item_id])
         lines = [f"- **{refs[i]}** · {offer_line(offer_of(state['selected'][i]))}" for i in booking_order(state)]
@@ -131,7 +145,7 @@ def make_book(agents, remember: bool = True):
                         total_paid=_sum([_amount(state, i) for i in order]).model_dump(),
                         passengers=request_of(state).passengers,
                         payment_id=(state.get("payment") or {}).get("payment_id"))
-        update = {**done(state, text, "booked"), "booking_refs": refs}
+        update = {**done(state, text, "booked"), "booking_refs": refs, "selected": state["selected"]}
         nxt = intake.after_done({**state, **update})  # multi-intent: next sub-request, if any
         return Command(goto=END if nxt == "end" else nxt, update=update)
     return book

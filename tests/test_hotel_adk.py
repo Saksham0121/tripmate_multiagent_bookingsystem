@@ -43,7 +43,7 @@ async def test_adk_card_and_framework():
         card = (await h.get("/.well-known/agent-card.json")).json()
         unauth = await h.post("/", json={}, headers={"x-tripmate-skill": "search_hotels"})
     assert card["name"] == "hotel-agent" and card["version"].endswith("adk")
-    assert {s["id"] for s in card["skills"]} == {"search_hotels", "reprice_hotel"}
+    assert {s["id"] for s in card["skills"]} == {"search_hotels", "reprice_hotel", "hotel_address"}
     assert unauth.status_code == 401  # token checked before ADK sees the request
     assert isinstance(adk_agent.HotelAgent(name="x"), __import__("google.adk.agents", fromlist=["BaseAgent"]).BaseAgent)
 
