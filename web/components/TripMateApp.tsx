@@ -1,6 +1,13 @@
 "use client";
 
-import { CopilotChat, CopilotKit, useAgent, useCopilotKit, useInterrupt } from "@copilotkit/react-core/v2";
+import {
+  CopilotChat,
+  CopilotChatConfigurationProvider,
+  CopilotKit,
+  useAgent,
+  useCopilotKit,
+  useInterrupt,
+} from "@copilotkit/react-core/v2";
 import "@copilotkit/react-core/v2/styles.css";
 import {
   BedDouble,
@@ -9,6 +16,7 @@ import {
   Luggage,
   MessagesSquare,
   Plane,
+  SquarePen,
   ShieldCheck,
   SlidersHorizontal,
   Ticket,
@@ -16,7 +24,7 @@ import {
 import { useRouter } from "next/navigation";
 import { useState, useSyncExternalStore } from "react";
 import { authClient } from "@/lib/auth-client";
-import { ApprovalCard, type ApprovalPayload } from "@/components/ApprovalCard";
+import { ApprovalCard, type ApprovalPayload, CLAUDE_PICKS } from "@/components/ApprovalCard";
 import {
   AgentQuestionCard,
   type AgentQuestionPayload,
@@ -101,6 +109,13 @@ function useAsk() {
 function ContinueFromClaude() {
   const ask = useAsk();
   const [text, setText] = useState(() => new URLSearchParams(window.location.search).get("ask")?.trim().slice(0, 500) ?? "");
+  // Options picked in Claude: offer ids only (validated), pre-selected later by the approval card.
+  const [picks] = useState(() =>
+    (new URLSearchParams(window.location.search).get("pick") ?? "")
+      .split(",")
+      .filter((id) => /^s(rp|ht)_[0-9a-f]{16}$/.test(id))
+      .slice(0, 5),
+  );
   if (!text) return null;
   const close = () => {
     window.history.replaceState(null, "", window.location.pathname);
@@ -110,10 +125,12 @@ function ContinueFromClaude() {
     <section aria-label="Request from Claude" className="mt-4 rounded-xl border border-line bg-raised px-4 py-3">
       <p className="text-sm text-muted">Continue this request from Claude?</p>
       <p className="mt-1 text-[0.9375rem] text-ink">{text}</p>
+      {picks.length > 0 && <p className="mt-1 text-sm text-muted">Your choice from Claude will be pre-selected.</p>}
       <div className="mt-3 flex gap-2">
         <button
           type="button"
           onClick={() => {
+            if (picks.length) sessionStorage.setItem(CLAUDE_PICKS, picks.join(","));
             close();
             void ask(text);
           }}
@@ -207,7 +224,7 @@ function initials(name: string) {
   return ((parts[0]?.[0] ?? "") + (parts[1]?.[0] ?? "")).toUpperCase() || "?";
 }
 
-function Shell({ userName, admin }: { userName: string; admin: boolean }) {
+function Shell({ userName, admin, onNewChat }: { userName: string; admin: boolean; onNewChat: () => void }) {
   const router = useRouter();
   const [tab, setTab] = useState<Tab>("chat");
   const ask = useAsk();
@@ -225,6 +242,15 @@ function Shell({ userName, admin }: { userName: string; admin: boolean }) {
             <Tabs tab={tab} onChange={setTab} />
           </nav>
           <div className="ml-auto flex items-center gap-1.5">
+            <button
+              type="button"
+              title="New chat"
+              aria-label="New chat"
+              onClick={onNewChat}
+              className="grid size-9 place-items-center rounded-lg text-muted transition-colors hover:bg-sunken hover:text-ink"
+            >
+              <SquarePen aria-hidden className="size-4" strokeWidth={1.75} />
+            </button>
             <NotificationBell />
             {admin && (
               <a
@@ -288,13 +314,36 @@ function Shell({ userName, admin }: { userName: string; admin: boolean }) {
   );
 }
 
-export function TripMateApp({ userName, admin = false }: { userName: string; admin?: boolean }) {
+// The chat's thread id, per user in this browser, so a reload reopens the same conversation (the server checks that
+// the thread is this user's). "New chat" starts a fresh one.
+function threadKey(userId: string) {
+  return `tripmate-thread:${userId}`;
+}
+
+function savedThread(userId: string) {
+  const saved = localStorage.getItem(threadKey(userId));
+  if (saved) return saved;
+  const id = crypto.randomUUID();
+  localStorage.setItem(threadKey(userId), id);
+  return id;
+}
+
+export function TripMateApp({ userId, userName, admin = false }: { userId: string; userName: string; admin?: boolean }) {
   // CopilotKit makes random ids on render: mount client-side only so nothing random is prerendered.
   const mounted = useSyncExternalStore(noop, () => true, () => false);
+  const [threadId, setThreadId] = useState<string | null>(null);
   if (!mounted) return <div className="h-dvh bg-surface" aria-busy="true" aria-label="Loading TripMate" />;
+  const current = threadId ?? savedThread(userId);
+  const newChat = () => {
+    const id = crypto.randomUUID();
+    localStorage.setItem(threadKey(userId), id);
+    setThreadId(id);
+  };
   return (
-    <CopilotKit runtimeUrl="/api/copilotkit">
-      <Shell userName={userName} admin={admin} />
+    <CopilotKit key={current} runtimeUrl="/api/copilotkit">
+      <CopilotChatConfigurationProvider threadId={current} hasExplicitThreadId>
+        <Shell userName={userName} admin={admin} onNewChat={newChat} />
+      </CopilotChatConfigurationProvider>
     </CopilotKit>
   );
 }

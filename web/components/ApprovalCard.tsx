@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 type Money = { amount_minor: number; currency: string };
 type FlightOffer = {
@@ -93,6 +93,9 @@ function OptionBody({ o }: { o: FlightOffer | HotelOffer }) {
   );
 }
 
+// Options chosen in Claude (MCP choose_options), handed over by the "Continue from Claude" banner. Used once.
+export const CLAUDE_PICKS = "tripmate-claude-picks";
+
 export function ApprovalCard({
   payload,
   onApprove,
@@ -102,9 +105,18 @@ export function ApprovalCard({
   onApprove: (selections: Record<string, string>) => void;
   onCancel: () => void;
 }) {
+  const [fromClaude] = useState(() => sessionStorage.getItem(CLAUDE_PICKS)?.split(",") ?? []);
+  useEffect(() => sessionStorage.removeItem(CLAUDE_PICKS), []);
   const [picks, setPicks] = useState<Record<string, string>>(() =>
-    Object.fromEntries(payload.items.map((i) => [i.item_id, i.options[0]?.offer_id])),
+    Object.fromEntries(
+      payload.items.map((i) => [
+        i.item_id,
+        (i.options.find((o) => fromClaude.includes(o.offer_id)) ?? i.options[0])?.offer_id,
+      ]),
+    ),
   );
+  // Ids include the price, so a choice from Claude matches only while it is offered at the price you saw.
+  const claudeMissed = fromClaude.some((id) => !payload.items.some((i) => i.options.some((o) => o.offer_id === id)));
   const [sent, setSent] = useState(false);
   const chosen = payload.items.map((i) => i.options.find((o) => o.offer_id === picks[i.item_id]));
   const estimate = chosen.every(Boolean)
@@ -124,6 +136,14 @@ export function ApprovalCard({
       {payload.error && (
         <p role="alert" className="mb-3 rounded bg-red-50 p-2 text-sm text-red-800">
           {payload.error}
+        </p>
+      )}
+
+      {fromClaude.length > 0 && (
+        <p className="mb-3 rounded bg-sky-50 p-2 text-sm text-sky-900 dark:bg-sky-950 dark:text-sky-200">
+          {claudeMissed
+            ? "An option you chose in Claude isn't offered at that price any more, so the cheapest one is selected instead."
+            : "Your choice from Claude is selected."}
         </p>
       )}
 

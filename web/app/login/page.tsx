@@ -23,9 +23,12 @@ export default function LoginPage() {
       return;
     }
     // Always back to "/" (no redirect parameter, so no open redirect); only a request from Claude rides along.
-    const ask = new URLSearchParams(window.location.search).get("ask")?.slice(0, 500);
+    const from = new URLSearchParams(window.location.search);
+    const keep = new URLSearchParams();
+    if (from.get("ask")) keep.set("ask", from.get("ask")!.slice(0, 500));
+    if (from.get("pick")) keep.set("pick", from.get("pick")!.slice(0, 200));
     // Full navigation: router.replace + refresh raced (refresh re-fetched /login and cancelled the move).
-    window.location.replace(ask ? `/?ask=${encodeURIComponent(ask)}` : "/");
+    window.location.replace(keep.size ? `/?${keep}` : "/");
   }
 
   const field =

@@ -5,6 +5,8 @@ import { auth } from "@/lib/auth";
 
 // The browser only talks to this route. It checks the session, then calls the Python agent with the verified user
 // id and the internal token (both stay server-side).
+// Chat replay comes from the default InMemoryAgentRunner, which scopes threads to the identifyUser id.
+// shortcut: history lives in the web server's memory; survives reloads, not web restarts; upgrade: persistent agent runner
 const runtime = new CopilotRuntime({
   agents: async ({ request }) => {
     const session = await auth.api.getSession({ headers: request.headers });

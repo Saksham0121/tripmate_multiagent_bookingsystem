@@ -7,12 +7,25 @@ import { auth } from "@/lib/auth";
 // The session decides what renders (chat or redirect to /login), so this route renders per request.
 export const instant = false;
 
-export default async function Home({ searchParams }: { searchParams: Promise<{ ask?: string | string[] }> }) {
+export default async function Home({
+  searchParams,
+}: {
+  searchParams: Promise<{ ask?: string | string[]; pick?: string | string[] }>;
+}) {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) {
-    // Keep a request handed over from Claude (MCP server) through sign-in: only its text, never a URL.
-    const { ask } = await searchParams;
-    redirect(typeof ask === "string" && ask ? `/login?ask=${encodeURIComponent(ask.slice(0, 500))}` : "/login");
+    // Keep a request handed over from Claude (MCP server) through sign-in: its text and picks, never a URL.
+    const { ask, pick } = await searchParams;
+    const keep = new URLSearchParams();
+    if (typeof ask === "string" && ask) keep.set("ask", ask.slice(0, 500));
+    if (typeof pick === "string" && pick) keep.set("pick", pick.slice(0, 200));
+    redirect(keep.size ? `/login?${keep}` : "/login");
   }
-  return <TripMateApp userName={session.user.name || session.user.email} admin={isAdmin(session.user.email)} />;
+  return (
+    <TripMateApp
+      userId={session.user.id}
+      userName={session.user.name || session.user.email}
+      admin={isAdmin(session.user.email)}
+    />
+  );
 }
