@@ -21,6 +21,7 @@ from tripmate.agents.hotel_agent import serpapi_hotels
 from tripmate.orchestrator import router
 from tripmate.orchestrator.graph import build_graph
 from tripmate.shared import geo
+from tripmate.shared.config import get_settings
 from tripmate.shared.schemas import FlightItem, Money, TripRequest
 from tripmate.shared.serpapi_client import SearchError
 
@@ -166,7 +167,16 @@ def test_receipt_cannot_be_closed_by_provider_text():
     assert text.count("-->") == 1 and receipt_of(text)["items"][0]["offer"]["name"] == "Evil --> <script>"
 
 
-async def test_booked_hotel_carries_its_short_address(fakes):
+async def test_hotel_address_lookup_is_off_by_default(fakes):
+    fakes["set_request"](PACKAGE)
+    g, c = graph(), cfg()
+    out = await approve_and_pay(g, c, card_of(await start(g, c)))
+    hotel = receipt_of(out["messages"][-1].content)["items"][1]["offer"]
+    assert out["status"] == "booked" and hotel.get("address") is None  # no extra SerpApi search
+
+
+async def test_booked_hotel_carries_its_short_address(fakes, monkeypatch):
+    monkeypatch.setattr(get_settings(), "hotel_address_lookup", True)  # restored after the test
     fakes["set_request"](PACKAGE)
     g, c = graph(), cfg()
     out = await approve_and_pay(g, c, card_of(await start(g, c)))

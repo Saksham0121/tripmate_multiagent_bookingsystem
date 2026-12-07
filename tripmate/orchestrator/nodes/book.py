@@ -32,6 +32,7 @@ from tripmate.orchestrator.nodes.common import (
 from tripmate.orchestrator.nodes.manage import apply_change
 from tripmate.orchestrator.state import TripState
 from tripmate.shared import metrics
+from tripmate.shared.config import get_settings
 from tripmate.shared.embeddings import EmbeddingError
 from tripmate.shared.schemas import HotelItem, HotelOffer, Money
 
@@ -76,7 +77,7 @@ def _key(state: TripState, item_id: str) -> str:
 
 async def _with_address(agents, offer: dict, user_id: str) -> dict:
     """The booked hotel's short address, saved in the booking snapshot. Best effort: never blocks a booking."""
-    if "flight_numbers" in offer or offer.get("address"):
+    if not get_settings().hotel_address_lookup or "flight_numbers" in offer or offer.get("address"):
         return offer
     try:
         address = (await agents.call("hotel_address", {"offer": offer}, user_id=user_id))["address"]

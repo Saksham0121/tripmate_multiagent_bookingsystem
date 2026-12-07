@@ -4,6 +4,7 @@ A running summary of the work done on TripMate, newest first. One bullet per cha
 
 ## 2026-12-07
 
+- **Hotel address lookup turned off for now** to save SerpApi searches (250 a month on the free plan). It is a setting, `HOTEL_ADDRESS_LOOKUP`, which is off by default. Setting it to `true` brings the addresses back. With it off, cards show no address and a hotel booking costs no extra search. Checked with a new test (366 pass) and a live hotel booking that used 0 searches.
 - **Hotel cards now show a short address**, e.g. "Satya Nagar, Bamanwada, Andheri East, Mumbai". Google's hotel search results don't include addresses, so TripMate looks up the address once for the hotel being booked (one extra SerpApi search per hotel booking) and saves it with the booking. Cancellation cards show it too. If the lookup fails, the booking goes ahead without it. Checked with new automated tests (365 pass) and a live hotel booking.
 - **Booking and cancellation results now show as detailed cards.** They used to be one line of text. Each card shows:
   - **Flights:** airline and flight number, departure and arrival times and airports, duration, stops, date, passengers, booking reference and fare.
