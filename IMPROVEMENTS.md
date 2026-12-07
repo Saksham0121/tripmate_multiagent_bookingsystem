@@ -4,7 +4,7 @@ A running summary of the work done on TripMate, newest first. One bullet per cha
 
 ## Highlights
 
-One idea runs through all of these: **the LLM proposes, code decides.** Wherever a model's mistake could cost money, book something twice or leak data, a code check stands behind it, and a test proves it. That's 403 automated tests, and every item below was also run live.
+One idea runs through all of these: **the LLM proposes, code decides.** Wherever a model's mistake could cost money, book something twice or leak data, a code check stands behind it, and a test proves it. That's 404 automated tests, and every item below was also run live.
 
 **Opening the system to AI agents, safely**
 - **An MCP server, so Claude can use TripMate.** Claude Desktop and Claude Code get 12 tools (search, policy, trips, preferences, planning), built with least privilege:
@@ -26,7 +26,7 @@ One idea runs through all of these: **the LLM proposes, code decides.** Wherever
 **Conversation correctness**
 - **A search can't quietly become a booking.** A code check stops a refinement like "only after 6pm" from moving to booking unless the user asks to book. A test fails without it.
 - **Clarifying answers fill the field that was asked.** The model now sees its own questions alongside the replies, which fixed answers being misread (for example, a home city taken as the hotel location).
-- **Booking questions answered from the query and the conversation.** "Which city is my hotel in?" is answered directly, with hotels grouped by city and follow-ups ("only the Delhi ones") narrowing the last answer. The model reads the question; code filters the user's own confirmed bookings.
+- **Booking questions answered from the query and the conversation.** "Which city is my hotel in?" is answered directly, with hotels grouped by city and follow-ups ("only the Delhi ones") narrowing the last answer, in the web chat and in Claude. The model reads the question; code filters the user's own confirmed bookings.
 - **Chats survive reloads, and stay private.** The conversation and any pending approval come back after a reload, scoped to the signed-in user. A test showed one user can't replay another user's chat.
 
 **Data integrity and operations**
@@ -44,6 +44,7 @@ One idea runs through all of these: **the LLM proposes, code decides.** Wherever
   - **narrower questions:** "my Delhi hotels" or "my flights to Delhi" show just those.
 
   It also uses the conversation. "My hotel" right after booking one means that one, and follow-ups like "only the Delhi ones" build on the last answer. Only your own confirmed bookings are shown, and the filtering is done by code, not the model. Checked with 4 new automated tests (403 pass) and live as Alice.
+- **The same booking lookup in Claude.** Claude's `list_trips` tool can now filter by kind (flight or hotel), city ("Bombay" counts as Mumbai) and confirmed-only. Every trip it returns names its city, so Claude can answer "in which city is my hotel booked?" directly. Checked with a new automated test (404 pass) and over a real connection with Alice's trips.
 - **The web chat now survives a page reload.** Reloading used to start an empty chat, losing the conversation and any approval card waiting for you. The chat now comes back as it was, including an open approval card that still works. A new **New chat** button starts over. Each user only ever gets their own chat back. Limit: restarting the web server still clears chats. Checked in the browser: reload keeps the chat, the card still approves or cancels, and another test user asking for Alice's chat gets nothing.
 - **Narrowing a search no longer turns it into a booking.** After "search flights Delhi to Mumbai", replying "only after 6pm" used to jump to an approval card as if you'd asked to book. It now shows the narrowed search results. Saying book, reserve, buy, confirm, pay, go ahead or proceed, or picking an option, still moves to booking. Checked with a new automated test (fails without the fix) and live in the browser.
 - **An option you choose in Claude is now pre-selected in the web app.** Claude can record which flight or hotel you picked (new `choose_options` tool), and the "continue in TripMate" link carries that choice. The approval card then has it selected, or says it's no longer offered at that price and selects the cheapest. You still approve in the web app. Checked with a new automated test (397 pass) and live: picking the 4th flight in Claude pre-selected it on the card.

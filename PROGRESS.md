@@ -267,6 +267,8 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 
 Hotel cities come from the nearest known airport within 50 km (`geo.city_near`). `state.last_booked` carries the refs of the latest booking across turns, so "my hotel" right after booking one means that one. 4 new tests in test_manage; offline 403 passed, ruff clean. API container rebuilt. Live as Alice: the question grouped her 4 hotels into Mumbai, Delhi and Goa; "only the Delhi ones" gave the 2 Delhi hotels; "and my flights to Delhi?" gave her 4 BOM→DEL flights.
 
+**Booking lookup in Claude (owner request):** MCP `list_trips` now takes optional `kind`, `city` (normalised, so "Bombay" means Mumbai; a flight matches its destination city) and `confirmed_only`. `list_trips` and `get_trip` add `city` to each booking, using the same `manage.city_of` as the web app. Claude keeps the conversation context itself. New test in test_mcp (filters, cancelled hotel excluded, city on `get_trip`); offline 404 passed, ruff clean. Real stdio as Alice: kind=hotel + confirmed_only gave her 4 hotels with cities (Mumbai, Delhi, Goa); city=Delhi gave the 2 Delhi ones. Claude sessions need an app restart to get the new arguments.
+
 **Next:** push `phase-5` when asked.
 
 ### 2026-12-07 (session 15): Phase 5, MCP server (v2)
