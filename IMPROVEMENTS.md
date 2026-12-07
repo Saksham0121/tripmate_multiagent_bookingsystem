@@ -4,17 +4,15 @@ A running summary of the work done on TripMate, newest first. One bullet per cha
 
 ## 2026-12-07
 
+- **Claude couldn't cancel a flight booked through it.** Claude's TripMate tools were set up to act as the Alice test account, while the web app was signed in to the owner's own account. A trip planned in Claude and then approved in the web app was booked in the owner's account, so "cancel my 18 December flight" in Claude looked at Alice's trips and found nothing. The MCP server now acts as the owner's own account (`MCP_USER_ID` in `.env`), so Claude and the web app see the same trips. Checked: the server finds the 18 December booking, and cancelling it from Claude works.
 - **A cancelled hotel no longer stays in Preferences as a "Past stay".** TripMate saves each booked hotel so you can later say "same kind of hotel as my Delhi trip". Cancelling the booking used to leave that entry behind, so TripMate could compare new hotels with a stay that never happened. Cancelling now removes it, both when you cancel yourself and when TripMate cancels everything after a failed booking. Checked with a new automated test (393 pass).
-
 - **A request from Claude now survives signing in, and signing in no longer gets stuck.** Opening a "continue in TripMate" link while signed out used to land on the chat after sign-in with the request gone. The request is now kept through sign-in. Only its text travels with you, and sign-in always returns to the chat page, so it can't be used to redirect anywhere else. Sign-in itself could also hang on the login page after a correct password, so it now loads the chat page fully. Checked in the browser as Alice: signed out, opened the link, signed in, and the request was waiting.
-
 - **TripMate can now be used from Claude Desktop or Claude Code (MCP server, v2).** A new local server gives Claude 12 TripMate tools:
   - **Search and look up:** flights, hotels, travel-policy questions, your trips and notifications.
   - **Preferences:** see, save and forget what TripMate remembers.
   - **Planning:** plan a trip, answer TripMate's follow-up questions, and start a cancellation.
 
   Claude can't approve, pay, book or cancel. A plan stops at the approval step and gives a link that opens the web app with the request ready to send. The agents themselves refuse booking and payment requests from the MCP server, there are per-minute and daily search limits, and every call is logged. Checked with 26 new automated tests (392 pass), including a real stdio connection, and a run against the dev database.
-
 - **Hotel address lookup turned off for now** to save SerpApi searches (250 a month on the free plan). It is a setting, `HOTEL_ADDRESS_LOOKUP`, which is off by default. Setting it to `true` brings the addresses back. With it off, cards show no address and a hotel booking costs no extra search. Checked with a new test (366 pass) and a live hotel booking that used 0 searches.
 - **Hotel cards now show a short address**, e.g. "Satya Nagar, Bamanwada, Andheri East, Mumbai". Google's hotel search results don't include addresses, so TripMate looks up the address once for the hotel being booked (one extra SerpApi search per hotel booking) and saves it with the booking. Cancellation cards show it too. If the lookup fails, the booking goes ahead without it. Checked with new automated tests (365 pass) and a live hotel booking.
 - **Booking and cancellation results now show as detailed cards.** They used to be one line of text. Each card shows:
