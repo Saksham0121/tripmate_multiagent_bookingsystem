@@ -1,12 +1,12 @@
 "use client";
 
 import { CopilotChatAssistantMessage } from "@copilotkit/react-core/v2";
-import { BedDouble, CircleCheck, CircleX, MapPin, Plane, TriangleAlert } from "lucide-react";
+import { BedDouble, ChevronDown, CircleCheck, CircleX, Luggage, MapPin, Plane, TriangleAlert } from "lucide-react";
 import type { ComponentProps } from "react";
 import { inr } from "@/components/ApprovalCard";
 
 type Money = { amount_minor: number; currency: string };
-type Status = "CONFIRMED" | "CANCELLED" | "FAILED" | "NOT_BOOKED";
+type Status = "CONFIRMED" | "CANCELLED" | "FAILED" | "NOT_BOOKED" | "CHANGED" | "PENDING";
 type Flight = {
   airline: string;
   flight_numbers: string[];
@@ -29,6 +29,17 @@ type Hotel = {
   address?: string | null; // short address, looked up when the hotel was booked
 };
 type Item = { ref: string | null; status: Status; amount: Money; offer: Flight | Hotel };
+// A booking in a trips card ("which city is my hotel in?"): built from the ledger, never by the LLM.
+type TripItem = Item & {
+  kind: "flight" | "hotel";
+  title: string; // from the ledger, e.g. "IndiGo 6E 656 BOM→DEL"
+  city: string | null;
+  starts_on: string;
+  upcoming: boolean;
+  refund: Money | null;
+  passengers: number | null;
+};
+type Trips = { kind: "trips"; items: TripItem[]; headline: string };
 type Receipt = {
   kind: "booked" | "cancelled" | "partially_booked" | "refunded";
   items: Item[];
@@ -45,11 +56,11 @@ type Receipt = {
 // The backend appends this to booking/cancellation replies; built from state and the ledger, never by the LLM.
 const MARKER = /<!--tripmate-receipt ([\s\S]*?)-->/;
 
-export function parseReceipt(content: string): { text: string; receipt: Receipt } | null {
+export function parseReceipt(content: string): { text: string; receipt: Receipt | Trips } | null {
   const m = content.match(MARKER);
   if (!m) return null;
   try {
-    return { text: content.slice(0, m.index).trim(), receipt: JSON.parse(m[1]) as Receipt };
+    return { text: content.slice(0, m.index).trim(), receipt: JSON.parse(m[1]) as Receipt | Trips };
   } catch {
     return null;
   }
@@ -66,12 +77,16 @@ const BADGE: Record<Status, string> = {
   CANCELLED: "bg-zinc-200 text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200",
   FAILED: "bg-red-100 text-red-900 dark:bg-red-950 dark:text-red-200",
   NOT_BOOKED: "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200",
+  CHANGED: "bg-zinc-200 text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200",
+  PENDING: "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200",
 };
 const STATUS_LABEL: Record<Status, string> = {
   CONFIRMED: "Confirmed",
   CANCELLED: "Cancelled",
   FAILED: "Couldn't book",
   NOT_BOOKED: "Not booked",
+  CHANGED: "Changed",
+  PENDING: "Pending",
 };
 
 const isFlight = (o: Flight | Hotel): o is Flight => "flight_numbers" in o;
@@ -110,15 +125,27 @@ function ItemHeader({ item, icon, title }: { item: Item; icon: React.ReactNode; 
   );
 }
 
-function FlightBlock({ item, flight, passengers }: { item: Item; flight: Flight; passengers: number }) {
+function FlightBlock({
+  item,
+  flight,
+  passengers,
+  header = true,
+}: {
+  item: Item;
+  flight: Flight;
+  passengers: number;
+  header?: boolean;
+}) {
   const stops = flight.stops === 0 ? "Non-stop" : `${flight.stops} stop${flight.stops > 1 ? "s" : ""}`;
   return (
     <>
-      <ItemHeader
-        item={item}
-        icon={<Plane aria-hidden className="size-4 -rotate-45" strokeWidth={1.75} />}
-        title={`${flight.airline} · ${flight.flight_numbers.join(", ")}`}
-      />
+      {header && (
+        <ItemHeader
+          item={item}
+          icon={<Plane aria-hidden className="size-4 -rotate-45" strokeWidth={1.75} />}
+          title={`${flight.airline} · ${flight.flight_numbers.join(", ")}`}
+        />
+      )}
       <div className="mb-3 grid grid-cols-[auto_1fr_auto] items-center gap-3">
         <div>
           <div className="text-lg font-semibold tabular-nums">{hhmm(flight.departs_at)}</div>
@@ -144,7 +171,7 @@ function FlightBlock({ item, flight, passengers }: { item: Item; flight: Flight;
   );
 }
 
-function HotelBlock({ item, hotel }: { item: Item; hotel: Hotel }) {
+function HotelBlock({ item, hotel, header = true }: { item: Item; hotel: Hotel; header?: boolean }) {
   const nights = `${hotel.nights} night${hotel.nights === 1 ? "" : "s"}`;
   const facts = [
     hotel.stars ? `${hotel.stars}★` : null,
@@ -153,7 +180,9 @@ function HotelBlock({ item, hotel }: { item: Item; hotel: Hotel }) {
   ].filter(Boolean);
   return (
     <>
-      <ItemHeader item={item} icon={<BedDouble aria-hidden className="size-4" strokeWidth={1.75} />} title={hotel.name} />
+      {header && (
+        <ItemHeader item={item} icon={<BedDouble aria-hidden className="size-4" strokeWidth={1.75} />} title={hotel.name} />
+      )}
       {hotel.address && (
         <p className="mb-1 flex items-start gap-1.5 text-sm">
           <MapPin aria-hidden className="mt-0.5 size-3.5 shrink-0 text-muted" strokeWidth={1.75} />
@@ -175,6 +204,103 @@ function HotelBlock({ item, hotel }: { item: Item; hotel: Hotel }) {
   );
 }
 
+const shortDay = (iso: string) =>
+  new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" });
+
+// One line per booking: what, when, how much, status. Opens to the full details (same blocks as a receipt).
+function TripRow({ item, open }: { item: TripItem; open: boolean }) {
+  const o = item.offer;
+  const flight = isFlight(o) ? o : null;
+  const hotel = isFlight(o) ? null : o;
+  const title =
+    flight && flight.origin && flight.destination
+      ? `${flight.airline} ${flight.flight_numbers.join(", ")} · ${flight.origin} → ${flight.destination}`
+      : item.title;
+  const active = item.status === "CONFIRMED" && item.upcoming;
+  const when = flight
+    ? `${shortDay(flight.departs_at)} · ${hhmm(flight.departs_at)} → ${hhmm(flight.arrives_at)}`
+    : `${shortDay(hotel!.check_in)} → ${shortDay(addDays(hotel!.check_in, hotel!.nights))} · ` +
+      `${hotel!.nights} night${hotel!.nights === 1 ? "" : "s"}`;
+  const Icon = flight ? Plane : BedDouble;
+  return (
+    <details open={open} className={`group rounded-xl border border-line ${active ? "" : "opacity-75"}`}>
+      <summary className="flex cursor-pointer list-none items-center gap-3 rounded-xl p-3 hover:bg-sunken [&::-webkit-details-marker]:hidden">
+        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-sunken text-muted">
+          <Icon aria-hidden className={`size-4 ${flight ? "-rotate-45" : ""}`} strokeWidth={1.75} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-medium">{title}</span>
+          <span className="block text-xs text-muted tabular-nums">
+            {when}
+            {!item.upcoming && " · Past"}
+          </span>
+        </span>
+        <span className="flex shrink-0 flex-col items-end gap-1">
+          <span className="text-sm font-semibold tabular-nums">{inr(item.amount)}</span>
+          <span className={`rounded-md px-1.5 py-0.5 text-[11px] font-medium ${BADGE[item.status]}`}>
+            {STATUS_LABEL[item.status]}
+          </span>
+        </span>
+        <ChevronDown
+          aria-hidden
+          className="size-4 shrink-0 text-muted transition-transform duration-200 group-open:rotate-180 motion-reduce:transition-none"
+          strokeWidth={1.75}
+        />
+      </summary>
+      <div className="border-t border-line p-3 sm:p-4">
+        {flight ? (
+          <FlightBlock item={item} flight={flight} passengers={item.passengers ?? 1} header={false} />
+        ) : (
+          <HotelBlock item={item} hotel={hotel!} header={false} />
+        )}
+        {item.refund && (
+          <div className="mt-1">
+            <Row label="Refunded" value={inr(item.refund)} />
+          </div>
+        )}
+      </div>
+    </details>
+  );
+}
+
+// Answer to "which city is my hotel in?" / "show my trips": bookings grouped by city, soonest first.
+export function TripsCard({ trips }: { trips: Trips }) {
+  const byCity = new Map<string, TripItem[]>();
+  for (const it of trips.items) byCity.set(it.city ?? "Other", [...(byCity.get(it.city ?? "Other") ?? []), it]);
+  const single = trips.items.length === 1;
+  return (
+    <section
+      aria-label="Your trips"
+      className="not-prose my-2 w-full max-w-xl rounded-2xl border border-line bg-raised p-4 text-ink sm:p-5"
+    >
+      <p className="mb-1 flex items-center gap-2 text-xs font-medium tracking-wide text-muted uppercase">
+        <Luggage aria-hidden className="size-4" strokeWidth={1.75} />
+        Your trips
+      </p>
+      <h2 className="text-base font-semibold text-balance">{trips.headline}</h2>
+      <div className="mt-4 space-y-4">
+        {[...byCity].map(([city, items]) => (
+          <section key={city} aria-label={city}>
+            <h3 className="mb-2 flex items-center gap-1.5 text-sm font-semibold">
+              <MapPin aria-hidden className="size-3.5 text-muted" strokeWidth={2} />
+              {city}
+              <span className="font-normal text-muted">· {items.length}</span>
+            </h3>
+            <ul className="space-y-2">
+              {items.map((it, n) => (
+                <li key={it.ref ?? n}>
+                  <TripRow item={it} open={single} />
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
+      {!single && <p className="mt-3 text-xs text-muted">Select a booking to see its details.</p>}
+    </section>
+  );
+}
+
 export function ReceiptCard({ receipt }: { receipt: Receipt }) {
   const head = HEADINGS[receipt.kind] ?? HEADINGS.booked;
   const Icon = head.tone === "ok" ? CircleCheck : head.tone === "warn" ? TriangleAlert : CircleX;
@@ -187,7 +313,7 @@ export function ReceiptCard({ receipt }: { receipt: Receipt }) {
   return (
     <section
       aria-label={head.title}
-      className="my-2 w-full max-w-xl rounded-2xl border border-line bg-raised p-4 text-ink sm:p-5"
+      className="not-prose my-2 w-full max-w-xl rounded-2xl border border-line bg-raised p-4 text-ink sm:p-5"
     >
       <h2 className="mb-1 flex items-center gap-2 text-base font-semibold">
         <Icon aria-hidden className={`size-5 ${iconTone}`} strokeWidth={2} />
@@ -223,5 +349,6 @@ export function ReceiptCard({ receipt }: { receipt: Receipt }) {
 export function ReceiptAwareMarkdown(props: ComponentProps<typeof CopilotChatAssistantMessage.MarkdownRenderer>) {
   const parsed = parseReceipt(props.content ?? "");
   if (!parsed) return <CopilotChatAssistantMessage.MarkdownRenderer {...props} />;
+  if (parsed.receipt.kind === "trips") return <TripsCard trips={parsed.receipt} />;
   return <ReceiptCard receipt={parsed.receipt} />;
 }

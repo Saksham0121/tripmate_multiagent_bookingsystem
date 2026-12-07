@@ -178,6 +178,13 @@ async def test_list_trips_filters_by_kind_city_and_status_and_names_the_city(mcp
     assert refs(data(await mcp.call_tool("list_trips", {"city": "delhi", "kind": "flight"}))) == {flight: "Delhi"}
     assert data(await mcp.call_tool("get_trip", {"booking_ref": mumbai}))["booking"]["city"] == "Mumbai"
 
+
+def test_claude_gets_the_reply_text_without_the_web_card_data():
+    from tripmate.mcp_server.gate import RECEIPT
+    from tripmate.orchestrator.nodes.common import receipt
+    reply = "Your bookings:\n\n- **DEMO-AAAAAA** · hotel" + receipt("trips", [{"ref": "DEMO-AAAAAA"}], headline="x")
+    assert RECEIPT.sub("", reply).strip() == "Your bookings:\n\n- **DEMO-AAAAAA** · hotel"
+
 # --- P5.5 memory tools ---
 
 async def test_save_list_and_forget_own_memories_only(mcp, pool):

@@ -6,6 +6,7 @@ can at most show options and the approval card's numbers. To go ahead, the user 
 pre-fills the same request, the user presses Send, and the normal approval, reprice and payment run there.
 """
 
+import re
 from typing import Annotated, Any
 from urllib.parse import quote
 from uuid import uuid4
@@ -17,6 +18,8 @@ from pydantic import Field
 from tripmate.mcp_server.server import PROVIDER_NOTE, flight_view, guarded, hotel_view, own_booking, state
 from tripmate.shared.config import get_settings
 from tripmate.shared.tracing import init_tracing
+
+RECEIPT = re.compile(r"\s*<!--tripmate-receipt .*?-->", re.DOTALL)  # card data for the web chat; Claude gets the text
 
 PREFIX = "mcp-"
 MAX_OPTIONS = 5
@@ -53,7 +56,8 @@ async def run(text: str, thread_id: str) -> dict[str, Any]:
     snap = await graph.aget_state(cfg)
     values = snap.values
     out = {"conversation_id": thread_id, "status": values.get("status"),
-           "replies": [m.content for m in values.get("messages", [])[seen:] if isinstance(m, AIMessage) and m.content],
+           "replies": [RECEIPT.sub("", m.content).strip() for m in values.get("messages", [])[seen:]
+                       if isinstance(m, AIMessage) and m.content],
            "options": options(values.get("ranked")), "provider_note": PROVIDER_NOTE}
     if snap.interrupts:
         card = snap.interrupts[0].value

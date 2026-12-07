@@ -9,6 +9,7 @@ find_booking -> (several match) interrupt choose_booking
                 -> reprice -> payment (only if something is due) -> book: apply_change
 """
 
+import re
 from datetime import date, datetime
 
 from langchain_core.messages import AIMessage
@@ -33,7 +34,8 @@ def _user(config) -> str:
 def city_of(b: BookingView) -> str | None:
     """Hotel: the known city within NEAR_KM of it. Flight: its destination city."""
     if b.kind == "flight":
-        dest = b.item.get("destination")
+        # older bookings have no destination in the snapshot: the title ends with the route, "… BOM→DEL"
+        dest = b.item.get("destination") or next(iter(re.findall(r"→([A-Z]{3})\b", b.title)), None)
         return geo.IATA_CITY[dest].title() if dest in geo.IATA_CITY else dest
     lat, lon = b.item.get("lat"), b.item.get("lon")
     return geo.city_near((lat, lon), NEAR_KM) if lat is not None and lon is not None else None
@@ -67,6 +69,37 @@ def _answer(rows: list[BookingView], kinds: set[str]) -> str:
     return "Your bookings:\n\n" + "\n".join(map(booking_line, rows))
 
 
+def _plural(n: int, word: str) -> str:
+    return f"{n} {word}" + ("" if n == 1 else "s")
+
+
+def headline(rows: list[BookingView], today: date) -> str:
+    """One-line answer on top of the trips card: "Your hotel X is in Mumbai", "4 hotels in 3 cities · 3 upcoming"."""
+    if len(rows) == 1:
+        b, city = rows[0], city_of(rows[0])
+        if b.kind == "hotel":
+            return f"Your hotel {b.title} is in {city}" if city else f"Your hotel {b.title}"
+        return f"Your flight {b.title}"
+    kinds = {b.kind for b in rows}
+    what = _plural(len(rows), kinds.pop()) if len(kinds) == 1 else _plural(len(rows), "booking")
+    cities = {city_of(b) for b in rows} - {None}
+    upcoming = sum(b.status == "CONFIRMED" and b.starts_on >= today for b in rows)
+    where = "1 city" if len(cities) == 1 else f"{len(cities)} cities"
+    return f"{what} in {where} · {upcoming} upcoming"
+
+
+def trips_card(rows: list[BookingView], today: date) -> str:
+    """The web chat draws this as a trips card grouped by city; built from the ledger only (no LLM text)."""
+    items = [{**receipt_item(b.booking_ref, b.status, b.item, b.price), "kind": b.kind, "city": city_of(b),
+              "title": b.title, "starts_on": b.starts_on, "upcoming": b.starts_on >= today,
+              "refund": b.refund.model_dump() if b.refund else None,
+              "passengers": passengers_of(b) if b.kind == "flight" else None} for b in rows]
+    # active upcoming trips first (soonest first), then past, cancelled and changed ones (latest first)
+    items.sort(key=lambda i: (i["status"] != "CONFIRMED" or not i["upcoming"],
+                              i["starts_on"] if i["upcoming"] else date.max - i["starts_on"]))
+    return receipt("trips", items, headline=headline(rows, today))
+
+
 async def _bookings(agents, config) -> list[BookingView]:
     out = await agents.call("list_bookings", user_id=_user(config))
     return [BookingView.model_validate(b) for b in out["bookings"]]
@@ -80,12 +113,13 @@ def make_trips(agents):
             b = BookingView.model_validate(got) if got else None
             if b is None:
                 return done(state, f"I couldn't find booking {ref} in your trips.", "not_found")
-            return done(state, "Your booking:\n\n" + booking_line(b), "trips_shown")
+            return done(state, "Your booking:\n\n" + booking_line(b) + trips_card([b], date.today()), "trips_shown")
         rows, req = await _bookings(agents, config), request_of(state)
         if not rows:
             return done(state, "You have no bookings yet.", "trips_shown")
         if not req.items:
-            return done(state, "Your bookings:\n\n" + "\n".join(map(booking_line, rows)), "trips_shown")
+            return done(state, "Your bookings:\n\n" + "\n".join(map(booking_line, rows)) + trips_card(rows, date.today()),
+                        "trips_shown")
         # "my Delhi hotel", "my flights": code filters the user's own bookings by what the router read
         rows = [b for b in rows if wanted(b, req)]
         kinds = {i.kind for i in req.items}
@@ -95,7 +129,7 @@ def make_trips(agents):
         recent = [b for b in rows if b.booking_ref in (state.get("last_booked") or [])]
         if req.request_type == "booking_status" and recent:  # "my hotel" right after booking one = that one
             rows = recent
-        return done(state, _answer(rows, kinds), "trips_shown")
+        return done(state, _answer(rows, kinds) + trips_card(rows, date.today()), "trips_shown")
     return trips
 
 

@@ -126,6 +126,11 @@ async def test_which_city_is_my_hotel_in_groups_my_confirmed_hotels_by_city(setu
     assert "**Delhi**" in out and "**Mumbai**" in out
     assert out.index("**Delhi**") < out.index(delhi) and out.index("**Mumbai**") < out.index(mumbai)
     assert flight not in out and other not in out
+    card = receipt_of(out)  # the web chat draws this as a trips card, grouped by city
+    assert card["kind"] == "trips" and card["headline"] == "2 hotels in 2 cities · 2 upcoming"
+    assert {i["ref"]: i["city"] for i in card["items"]} == {delhi: "Delhi", mumbai: "Mumbai"}
+    assert all(i["kind"] == "hotel" and i["status"] == "CONFIRMED" and "description" not in i["offer"]
+               for i in card["items"])
     only_delhi = TripRequest(request_type="list_trips", items=[HotelItem(item_id="stay1", near="Delhi", nights=0)])
     out = text(await setup["say"](only_delhi, "show my hotels in Delhi"))
     assert delhi in out and mumbai not in out
@@ -140,6 +145,7 @@ async def test_my_hotel_means_the_one_just_booked_in_this_conversation(setup):
              "request": MY_HOTEL.model_dump(mode="json")}
     out = (await trips(state, {"configurable": {"user_id": me}}))["messages"][-1].content
     assert out.startswith(f"Your hotel **{MUMBAI_HOTEL.name}** is in **Mumbai**") and "Delhi" not in out
+    assert receipt_of(out)["headline"] == f"Your hotel {MUMBAI_HOTEL.name} is in Mumbai"
 
 
 async def test_my_hotel_with_no_hotel_booked_says_so(setup):
@@ -308,3 +314,10 @@ async def test_refund_from_two_payments_once(pool):
 
 def test_negative_money_display():
     assert Money(amount_minor=-50050).display() == "-₹500.50"
+
+
+def test_city_of_an_old_flight_without_a_route_in_its_snapshot_comes_from_its_title():
+    old = manage.BookingView(booking_ref="DEMO-AAAAAA", kind="flight", status="CONFIRMED", title="IndiGo 6E 333 BOM→DEL",
+                             starts_on=date(2026, 12, 15), price=Money(amount_minor=658400), refund=None,
+                             item={"airline": "IndiGo"}, created_at=datetime(2026, 12, 1))
+    assert manage.city_of(old) == "Delhi"
