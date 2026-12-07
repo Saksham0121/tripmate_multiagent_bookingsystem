@@ -18,6 +18,7 @@ from tripmate.agents.policy_agent import server as policy
 from tripmate.agents.preference_agent import server as preference
 from tripmate.agents.price_agent import server as price
 from tripmate.shared.a2a_client import AgentDirectory
+from tripmate.shared.agent_auth import ISSUER
 from tripmate.shared.config import get_settings
 from tripmate.shared.embeddings import EmbeddingError
 from tripmate.shared.llm import LLMUnavailableError
@@ -45,13 +46,13 @@ def local_url(name: str) -> str:
     return f"http://{name}.internal"
 
 
-def directory(pool: AsyncConnectionPool | None) -> AgentDirectory:
+def directory(pool: AsyncConnectionPool | None, issuer: str = ISSUER) -> AgentDirectory:
     urls = [u.strip() for u in get_settings().agent_card_urls.split(",") if u.strip()]
     if urls:
-        return AgentDirectory(urls, errors=ERRORS, retry_skills=RETRY)
+        return AgentDirectory(urls, errors=ERRORS, retry_skills=RETRY, issuer=issuer)
     apps = {local_url(n): factory(pool, local_url(n)) for n, (factory, _) in AGENTS.items()}
 
     def transport_for(url: str) -> httpx.AsyncBaseTransport:
         parts = urlsplit(url)
         return httpx.ASGITransport(app=apps[f"{parts.scheme}://{parts.netloc}"])
-    return AgentDirectory(list(apps), transport_for, ERRORS, RETRY)
+    return AgentDirectory(list(apps), transport_for, ERRORS, RETRY, issuer)

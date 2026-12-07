@@ -16,7 +16,7 @@ from a2a.types import AgentCard, Role, SendMessageRequest, TaskState
 
 from tripmate.shared import metrics
 from tripmate.shared.a2a_server import SKILL_HEADER, scope_of
-from tripmate.shared.agent_auth import issue_token
+from tripmate.shared.agent_auth import ISSUER, issue_token
 from tripmate.shared.tracing import inject_trace_headers
 
 TIMEOUT_S = 60
@@ -36,8 +36,10 @@ class InputRequired(Exception):
 
 class AgentDirectory:
     def __init__(self, base_urls: list[str], transport_for: Callable[[str], httpx.AsyncBaseTransport] | None = None,
-                 errors: dict[str, type[Exception]] | None = None, retry_skills: frozenset[str] = frozenset()):
+                 errors: dict[str, type[Exception]] | None = None, retry_skills: frozenset[str] = frozenset(),
+                 issuer: str = ISSUER):
         self.base_urls, self.transport_for = base_urls, transport_for or (lambda url: httpx.AsyncHTTPTransport())
+        self.issuer = issuer
         self.errors, self.retry_skills = errors or {}, retry_skills
         self.skills: dict[str, tuple[AgentCard, str]] = {}  # skill id -> (card, scope)
 
@@ -77,7 +79,7 @@ class AgentDirectory:
     async def _call_once(self, skill, payload, user_id, task_id, context_id) -> dict:
         card, scope = self.skills[skill]
         url = card.supported_interfaces[0].url
-        headers = {"authorization": f"Bearer {issue_token(card.name, [scope], sub=user_id)}", SKILL_HEADER: skill}
+        headers = {"authorization": f"Bearer {issue_token(card.name, [scope], sub=user_id, issuer=self.issuer)}", SKILL_HEADER: skill}
         inject_trace_headers(headers)
         async with httpx.AsyncClient(transport=self.transport_for(url), headers=headers, timeout=TIMEOUT_S) as http:
             client = ClientFactory(ClientConfig(httpx_client=http, streaming=False)).create(card)

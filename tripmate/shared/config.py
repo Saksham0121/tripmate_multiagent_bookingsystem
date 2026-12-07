@@ -35,6 +35,7 @@ class Settings(BaseSettings):
     payment_webhook_secret: str = "test-webhook-secret"
     tripmate_public_api_url: str = "http://localhost:8765"
     agent_jwt_secret: str = ""  # signs agent-to-agent tokens (HS256); 32+ chars
+    mcp_agent_jwt_secret: str = ""  # signs the MCP server's agent tokens (Phase 5); must differ from the above
     agent_card_urls: str = ""   # comma-separated agent base URLs; empty = run every agent in-process (tests/dev)
     run_sweeper: bool = True  # resume threads stuck after payment capture / mid-compensation (P4.8; off in tests)
     run_event_worker: bool = True  # outbox relay + notification consumer inside the API process (off in tests)
@@ -44,6 +45,13 @@ class Settings(BaseSettings):
     hotel_address_lookup: bool = False  # off: costs 1 SerpApi search per hotel booking (owner request, 2026-12-07)
     provider_mode: Literal["real", "fixtures"] = "real"  # fixtures = load profile (P4.6), demo mode only
     user_runs_per_min: int = 10  # per user at /agent (P4.3)
+
+    # MCP server (Phase 5): one local user over stdio
+    mcp_user_id: str = ""  # Better Auth user id the MCP server acts for; empty = refuse to start
+    mcp_tools: str = "read,memory,plan"  # tool groups to expose
+    mcp_calls_per_min: int = 30
+    mcp_searches_per_day: int = 10  # SerpApi-backed calls (search tools, plan_trip) per user per day
+    web_base_url: str = "http://localhost:3007"
 
     langfuse_public_key: str = ""
     langfuse_secret_key: str = ""

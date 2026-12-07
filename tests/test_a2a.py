@@ -193,3 +193,64 @@ def test_short_secret_refused(monkeypatch):
     monkeypatch.setattr(get_settings(), "agent_jwt_secret", "short")
     with pytest.raises(Exception, match="AGENT_JWT_SECRET"):
         agent_auth.issue_token("x", ["y"])
+
+
+
+# --- P5.2 the MCP server's own issuer: reads and memory only ---
+
+def mcp_token(scope: str, sub: str = "alice", secret: str | None = None) -> str:
+    now = int(time.time())
+    return jwt.encode({"iss": agent_auth.MCP_ISSUER, "aud": "booking-agent", "scope": scope, "sub": sub, "iat": now,
+                       "exp": now + 60}, secret or get_settings().mcp_agent_jwt_secret)
+
+
+async def _list_bookings_with(token: str, monkeypatch) -> tuple[int, list]:
+    seen = []
+
+    async def list_bookings(pool, user_id):
+        seen.append(user_id)
+        return []
+    monkeypatch.setattr(sandbox, "list_bookings", list_bookings)
+    async with asgi(booking_app()) as http:
+        r = await http.post("/a2a", json=rpc_body("list_bookings", {}),
+                            headers={"authorization": f"Bearer {token}", SKILL_HEADER: "list_bookings", "A2A-Version": "1.0"})
+    return r.status_code, seen
+
+
+async def test_mcp_token_works_for_allowed_scopes(monkeypatch):
+    tok = agent_auth.issue_token("booking-agent", ["bookings.read"], sub="alice", issuer=agent_auth.MCP_ISSUER)
+    assert await _list_bookings_with(tok, monkeypatch) == (200, ["alice"])
+
+
+async def test_mcp_token_is_refused_for_booking_and_payment_scopes(monkeypatch):
+    called = []
+
+    async def confirm(*a, **k):
+        called.append(a)
+    monkeypatch.setattr(sandbox, "confirm", confirm)
+    for skill, scope in [("book_item", "bookings.create"), ("cancel_booking", "bookings.cancel"),
+                         ("create_order", "payments.create"), ("refund", "payments.refund")]:
+        async with asgi(booking_app()) as http:  # a validly signed MCP token that claims the scope anyway
+            r = await http.post("/a2a", json=rpc_body(skill, {}), headers={
+                "authorization": f"Bearer {mcp_token(scope)}", SKILL_HEADER: skill, "A2A-Version": "1.0"})
+        assert r.status_code == 403, skill
+    assert called == []
+    with pytest.raises(agent_auth.AuthError):  # and the MCP side can't even mint one
+        agent_auth.issue_token("booking-agent", ["payments.create"], sub="alice", issuer=agent_auth.MCP_ISSUER)
+
+
+async def test_mcp_token_signed_with_the_orchestrator_secret_is_refused(monkeypatch):
+    tok = mcp_token("bookings.read", secret=get_settings().agent_jwt_secret)
+    assert (await _list_bookings_with(tok, monkeypatch))[0] == 401
+
+
+async def test_mcp_tokens_refused_when_the_mcp_secret_is_not_configured(monkeypatch):
+    tok = mcp_token("bookings.read")
+    monkeypatch.setattr(get_settings(), "mcp_agent_jwt_secret", "")
+    assert (await _list_bookings_with(tok, monkeypatch))[0] == 401
+
+
+def test_mcp_secret_must_differ_from_the_orchestrator_secret(monkeypatch):
+    monkeypatch.setattr(get_settings(), "mcp_agent_jwt_secret", get_settings().agent_jwt_secret)
+    with pytest.raises(Exception, match="must differ"):
+        agent_auth.issue_token("x", ["bookings.read"], issuer=agent_auth.MCP_ISSUER)
