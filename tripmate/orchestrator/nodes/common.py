@@ -78,7 +78,8 @@ def item_label(item: FlightItem | HotelItem) -> str:
     if isinstance(item, FlightItem):
         return f"{item.origin} → {item.destination} · {item.depart_date:%a %d %b}"
     nights = f"{item.nights} night" + ("s" if item.nights != 1 else "")
-    return f"Hotel near {item.near} · {item.check_in:%a %d %b} · {nights}"
+    extra = " · free breakfast" if item.free_breakfast else ""
+    return f"Hotel near {item.near} · {item.check_in:%a %d %b} · {nights}{extra}"
 
 
 def offer_line(o: FlightOffer | HotelOffer) -> str:
@@ -93,5 +94,7 @@ def offer_line(o: FlightOffer | HotelOffer) -> str:
         parts.append(f"rated {o.rating}")
     if o.distance_km is not None:
         parts.append(f"{o.distance_km:.1f} km away")
+    if any("free breakfast" in a.lower() or "breakfast included" in a.lower() for a in o.amenities):
+        parts.append("free breakfast")
     parts.append(f"{o.price_per_night.display()}/night (total {o.total.display()})")
     return " · ".join(parts)

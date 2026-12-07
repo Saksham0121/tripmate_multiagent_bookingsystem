@@ -47,6 +47,7 @@ class RouterHotel(BaseModel):
     min_stars: int | None
     budget_per_night_inr: int | None
     like_trip: str | None
+    free_breakfast: bool | None
 
 
 class RouterPreference(BaseModel):
@@ -97,7 +98,9 @@ Rules:
   the destination city; "near the airport" after a flight means the
   arrival airport, e.g. "DEL airport". check_in = the arrival date when it follows a flight. nights as stated.
   min_stars only if the user asks for a star rating. budget_per_night_inr only if stated per night.
-- flexible_days: for fare_question, how many days either side to compare (default 1, max 2); else 0.
+  free_breakfast true only when the user asks for free breakfast / breakfast included, else null.
+- flexible_days: for fare_question, how many days either side to compare (default 1, max 2); else 0. Comparing
+  named dates ("the 16th instead of the 15th") is ONE flight entry on the earlier date with flexible_days = the gap.
 - passengers: 1 unless stated.
 - NEVER guess a missing origin, destination, date, place or number of nights: use null.
 - booking_ref: a DEMO-XXXXXX reference if the user gives one, else null.
@@ -153,8 +156,16 @@ def _hotel(i: int, h: RouterHotel) -> HotelItem:
     return HotelItem(
         item_id=f"stay{i}", near=h.near, check_in=_date(h.check_in), nights=h.nights or 0, min_stars=h.min_stars,
         budget_per_night=_rupees(h.budget_per_night_inr),
-        like_trip=h.like_trip,
+        like_trip=h.like_trip, free_breakfast=bool(h.free_breakfast),
     )
+
+
+def _one_leg_per_route(flights: list[RouterFlight]) -> list[RouterFlight]:
+    """A fare question compares dates of one route: legs repeating a route become its earliest date (code, not LLM)."""
+    by_route: dict[tuple, RouterFlight] = {}
+    for f in sorted(flights, key=lambda f: f.depart_date or "9999"):
+        by_route.setdefault((f.origin_iata, f.destination_iata), f)
+    return list(by_route.values())
 
 
 def missing_fields(req: TripRequest, today: date) -> list[str]:
@@ -187,9 +198,13 @@ async def route(text: str, today: date) -> TripRequest:
     flex = min(max(out.flexible_days, 0), MAX_FLEX_DAYS) if out.request_type == "fare_question" else 0
     if out.request_type == "fare_question" and flex == 0:
         flex = 1
+    flights = _one_leg_per_route(out.flights) if out.request_type == "fare_question" else out.flights
+    if out.request_type == "fare_question" and len(flights) < len(out.flights):  # dates folded into the range
+        dates = [d for f in out.flights if (d := _date(f.depart_date))]
+        flex = min(max(flex, (max(dates) - min(dates)).days if dates else 0), MAX_FLEX_DAYS)
     req = TripRequest(
         request_type=out.request_type,
-        items=[_flight(i, f, flex) for i, f in enumerate(out.flights, 1)]
+        items=[_flight(i, f, flex) for i, f in enumerate(flights, 1)]
         + [_hotel(i, h) for i, h in enumerate(out.hotels, 1)],
         passengers=max(1, out.passengers),
         total_budget=_rupees(out.total_budget_inr),

@@ -65,6 +65,7 @@ class HotelItem(BaseModel):
     min_stars: int | None = None
     budget_per_night: Money | None = None
     like_trip: str | None = None
+    free_breakfast: bool = False  # "only ones with free breakfast": a hard filter
 
 
 TripItem = Annotated[FlightItem | HotelItem, Field(discriminator="kind")]

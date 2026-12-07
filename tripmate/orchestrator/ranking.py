@@ -70,6 +70,7 @@ def filter_hotels(offers: list[HotelOffer], item: HotelItem, *, radius_km: float
     return [
         h for h in offers
         if (item.min_stars is None or (h.stars or 0) >= item.min_stars)
+        and (not item.free_breakfast or has_breakfast(h))
         and (not located or (h.distance_km is not None and h.distance_km <= radius_km))
     ]
 
@@ -92,9 +93,10 @@ def prefer_flights(offers: list[FlightOffer], hints: PreferenceHints, item: Flig
 
 
 def prefer_hotels(offers: list[HotelOffer], hints: PreferenceHints, item: HotelItem) -> list[HotelOffer]:
-    if not hints.hotel_min_stars or item.min_stars:
-        return offers
-    return sorted(offers, key=lambda h: (h.stars or 0) < hints.hotel_min_stars)
+    """Soft, like prefer_flights: a remembered star rating or breakfast reorders (stable), never removes."""
+    stars = hints.hotel_min_stars if not item.min_stars else None
+    breakfast = "breakfast" in hints.hotel_extras and not item.free_breakfast
+    return sorted(offers, key=lambda h: (bool(stars) and (h.stars or 0) < stars, breakfast and not has_breakfast(h)))
 
 
 # --- Company policy: applied BEFORE the user's constraints, preferences and price, and never relaxed (RULES.md #16).
@@ -143,7 +145,8 @@ TIE = 0.01  # prices within 1 % count as "almost the same"
 
 
 def has_breakfast(h: HotelOffer) -> bool:
-    return any("breakfast" in a.lower() for a in h.amenities)
+    """Free breakfast only: Google lists a paid one as "Breakfast ($)"."""
+    return any("free breakfast" in a.lower() or "breakfast included" in a.lower() for a in h.amenities)
 
 
 def near_equal(a: HotelOffer, b: HotelOffer) -> bool:

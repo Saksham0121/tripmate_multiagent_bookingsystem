@@ -41,19 +41,20 @@ def plan_search(state: TripState) -> list[Send]:
 
 
 def make_search_item(agents):
-    async def search_item(payload: dict) -> dict:
+    async def search_item(payload: dict, config) -> dict:
         """One parallel branch: the Flight or Hotel Agent, found by skill id in the Agent Cards."""
         item = ITEM.validate_python(payload["item"])
+        user_id = config["configurable"].get("user_id")  # whose demo switches apply (policy_akasa, inject_text, …)
         kind = "flight" if isinstance(item, FlightItem) else "hotel"
         skill, inp = f"search_{kind}s", {"item": item.model_dump(mode="json")}
         try:
             try:
-                out = await agents.call(skill, inp)
+                out = await agents.call(skill, inp, user_id=user_id)
             except InputRequired as q:  # the agent asked back (A2A input-required)
                 answer = _answer(q.question.get("args") or q.question, payload.get("hints") or {},
                                  agents.agent_for(skill), item)
                 out = await agents.call(skill, {**inp, "tie_break": answer}, task_id=q.task_id,
-                                        context_id=q.context_id)
+                                        context_id=q.context_id, user_id=user_id)
             result = {"item_id": item.item_id, "kind": kind, "offers": out["offers"], "prefer": out.get("prefer")}
         except SearchError as e:
             result = {"item_id": item.item_id, "kind": kind, "error": str(e)}
@@ -147,7 +148,8 @@ def _relaxable(state: TripState) -> list[str]:
 def after_rank(state: TripState) -> str:
     if _relaxable(state) and state.get("retry_count", 0) < MAX_RELAX_ROUNDS:
         return "relax"
-    if any(not v for v in state["ranked"].values()):
+    fare = request_of(state).request_type == "fare_question"  # a date with no flights is part of the answer
+    if (not any(state["ranked"].values())) if fare else any(not v for v in state["ranked"].values()):
         return "no_results"
     return "show_results" if request_of(state).request_type in {"search_flights", "search_hotels",
                                                                  "fare_question"} else "approval"
@@ -186,8 +188,15 @@ def _results_text(state: TripState) -> str:
         for item in search_items(req):
             best = ranked.get(item.item_id)
             lines.append(f"- {item.depart_date:%a %d %b}: {offer_line(best[0]) if best else 'no matching flights'}")
-        cheapest = min((v[0] for v in ranked.values() if v), key=lambda o: o.price.amount_minor, default=None)
-        tail = f"\n\nCheapest: {cheapest.departs_at:%a %d %b} at {cheapest.price.display()}." if cheapest else ""
+        best_per_day = [v[0] for v in ranked.values() if v]
+        low = min((o.price.amount_minor for o in best_per_day), default=None)
+        days = [f"{o.departs_at:%a %d %b}" for o in sorted(best_per_day, key=lambda o: o.departs_at)
+                if o.price.amount_minor == low]
+        tail = ""
+        if days and len(days) == len(best_per_day) > 1:
+            tail = f"\n\nSame lowest fare on every date: {best_per_day[0].price.display()}."
+        elif days:
+            tail = f"\n\nCheapest: {' and '.join(days)} at {best_per_day[0].price.model_copy(update={'amount_minor': low}).display()}."
         return "Cheapest matching flight per date:\n\n" + "\n".join(lines) + tail
     sections = []
     for item in req.items:

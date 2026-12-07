@@ -82,7 +82,7 @@ async def approval(state: TripState, config) -> Command:
 
 
 def make_reprice(agents):
-    async def reprice(state: TripState) -> Command:
+    async def reprice(state: TripState, config) -> Command:
         """Re-check every selected price with the Flight/Hotel Agent right before payment (RULES.md #8)."""
         passengers = request_of(state).passengers
         ranked, changed = {k: list(v) for k, v in state["ranked"].items()}, []
@@ -90,7 +90,8 @@ def make_reprice(agents):
             offer = offer_of(d)
             skill = "reprice_flight" if "flight_numbers" in d else "reprice_hotel"
             seen = pricing.offer_price(offer, 1)
-            now = Money.model_validate((await agents.call(skill, {"offer": d}))["price"])
+            now = Money.model_validate((await agents.call(skill, {"offer": d},
+                                                          user_id=config["configurable"].get("user_id")))["price"])
             if now.amount_minor > seen.amount_minor:
                 field = "price" if "flight_numbers" in d else "total"
                 ranked[item_id] = [dict(o, **{field: now.model_dump()}) if o["offer_id"] == d["offer_id"] else o

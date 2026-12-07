@@ -203,11 +203,12 @@ async def search_hotels(
     check_in: date, nights: Annotated[int, Field(ge=1, le=30)] = 1, rooms: Annotated[int, Field(ge=1, le=5)] = 1,
     min_stars: Annotated[int | None, Field(ge=1, le=5)] = None,
     max_price_per_night_inr: Annotated[int | None, Field(gt=0, le=200_000)] = None,
+    free_breakfast: bool = False,
 ) -> dict[str, Any]:
     """Search hotels for one stay (real hotels and prices, demo mode). Read-only; uses one of today's searches."""
     check_date(check_in, "check_in")
     item = HotelItem(item_id="stay1", near=near, check_in=check_in, nights=nights, rooms=rooms, min_stars=min_stars,
-                     budget_per_night=paise(max_price_per_night_inr))
+                     budget_per_night=paise(max_price_per_night_inr), free_breakfast=free_breakfast)
 
     async def work():
         try:

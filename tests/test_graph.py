@@ -321,6 +321,33 @@ async def test_fare_question_compares_three_dates(fakes):
     assert "Mon 14 Dec" in text and "Tue 15 Dec" in text and "Wed 16 Dec" in text and "Cheapest:" in text
 
 
+async def test_fare_question_reports_a_date_without_flights_instead_of_giving_up(fakes):
+    """Live bug: one empty date turned the whole comparison into "couldn't find flights"."""
+    flex = ITEM.model_copy(update={"flexible_days": 2, "budget": None})  # 13 and 17 Dec have no recording
+    fakes["set_request"](TripRequest(request_type="fare_question", items=[flex]))
+    out = await start(graph(), cfg())
+    text = out["messages"][-1].content
+    assert out["status"] == "results_shown" and "Sun 13 Dec: no matching flights" in text and "Cheapest:" in text
+
+
+async def test_search_and_reprice_act_as_the_user_so_demo_switches_apply(fakes, monkeypatch):
+    """Live bug: search/reprice reached the agents without the user, so price_jump, policy_akasa, inject_text and
+    provider_timeout never fired from the chat."""
+    from tripmate.shared.a2a_client import AgentDirectory
+    seen, real_call = [], AgentDirectory.call
+
+    async def spy(self, skill, payload=None, **kw):
+        seen.append((skill, kw.get("user_id")))
+        return await real_call(self, skill, payload, **kw)
+    monkeypatch.setattr(AgentDirectory, "call", spy)
+    fakes["set_request"](PACKAGE)
+    g, c, user = graph(), cfg(), f"u-{uuid.uuid4().hex[:8]}"
+    c["configurable"]["user_id"] = user
+    await approve_and_pay(g, c, (await start(g, c))["__interrupt__"][0].value)
+    for skill in ("search_flights", "search_hotels", "reprice_flight", "reprice_hotel"):
+        assert (skill, user) in seen, skill
+
+
 async def test_one_item_search_fails_other_still_reported(fakes, monkeypatch):
     async def down(item):
         raise SearchError("hotel provider down")

@@ -80,7 +80,7 @@ async def test_live_router_example():
 
 def package(**hotel):
     h = {"near": "DEL airport", "check_in": "2026-12-15", "nights": 1, "min_stars": None, "budget_per_night_inr": None,
-         "like_trip": None}
+         "like_trip": None, "free_breakfast": None}
     h.update(hotel)
     o = out()
     return o.model_copy(update={"request_type": "book_package", "hotels": [RouterHotel(**h)]})
@@ -115,6 +115,20 @@ async def test_fare_question_flex_capped(llm_returns):
     llm_returns(out().model_copy(update={"request_type": "fare_question", "flexible_days": 7}))
     req = await router.route("x", TODAY)
     assert req.items[0].flexible_days == 2
+
+
+async def test_fare_question_naming_two_dates_is_one_route_with_a_range(llm_returns):
+    """Live bug: "the 16th instead of the 15th" came back as two legs, i.e. two overlapping comparisons."""
+    o = out(time_window="any", max_stops=None, budget_inr=None, preferred_airlines_iata=[], depart_date="2026-12-16")
+    other = o.flights[0].model_copy(update={"depart_date": "2026-12-15"})
+    llm_returns(o.model_copy(update={"request_type": "fare_question", "flexible_days": 0, "flights": [o.flights[0], other]}))
+    req = await router.route("x", TODAY)
+    assert [(i.depart_date.isoformat(), i.flexible_days) for i in req.items] == [("2026-12-15", 1)]
+
+
+async def test_free_breakfast_is_read_into_the_hotel_item(llm_returns):
+    llm_returns(package(free_breakfast=True))
+    assert (await router.route("x", TODAY)).items[1].free_breakfast is True
 
 
 async def test_round_trip_two_legs(llm_returns):

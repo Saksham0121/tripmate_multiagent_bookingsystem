@@ -49,7 +49,7 @@ def router_output(text: str):
     flight = RouterFlight(origin_iata="BOM", destination_iata="DEL", depart_date="2026-12-15", time_window="any",
                           max_stops=None, budget_inr=None, preferred_airlines_iata=[], cabin="economy")
     hotels = [RouterHotel(near="DEL airport", check_in="2026-12-15", nights=1, min_stars=None,
-                          budget_per_night_inr=None, like_trip=None)] if book else []
+                          budget_per_night_inr=None, like_trip=None, free_breakfast=None)] if book else []
     return RouterOutput(request_type="book_package" if book else "search_flights", flights=[flight], hotels=hotels,
                         passengers=1, total_budget_inr=None, flexible_days=0, sort_by="price", booking_ref=None,
                         question=None, preferences=[], sub_requests=[], pick_option=None)

@@ -51,3 +51,16 @@ def test_budget_within_and_unknown():
     assert budget_check(ranked, Money.from_rupees(7000)) == ("within", None)
     assert budget_check(ranked, None) == ("unknown", None)
     assert budget_check([], Money.from_rupees(7000)) == ("unknown", None)
+
+
+def test_free_breakfast_filter_keeps_only_free_breakfast_and_preference_only_reorders():
+    from tests.test_hotel_agent import HOTELS
+    from tests.test_hotel_agent import ITEM as STAY
+    from tripmate.orchestrator.ranking import filter_hotels, has_breakfast, prefer_hotels
+    from tripmate.shared.schemas import PreferenceHints
+    paid = HOTELS[0].model_copy(update={"amenities": ["Breakfast ($)"]})
+    free = HOTELS[1].model_copy(update={"amenities": ["Free breakfast"]})
+    want = STAY.model_copy(update={"free_breakfast": True})
+    assert filter_hotels([paid, free], want, radius_km=50) == [free]  # a paid breakfast isn't "free breakfast"
+    assert prefer_hotels([paid, free], PreferenceHints(hotel_extras=["breakfast"]), STAY) == [free, paid]
+    assert not has_breakfast(paid) and has_breakfast(free)
