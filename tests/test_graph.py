@@ -145,6 +145,16 @@ async def test_approve_books_demo_pnr(fakes):
     assert "DEMO" in out["messages"][-1].content and len(fakes["confirm"]) == 1
 
 
+async def test_hotel_after_a_booked_flight_offers_only_the_hotel(fakes):
+    """"also book a hotel" after a booked flight: the router may repeat the flight; it must not be offered again."""
+    g, c = graph(), cfg()
+    await approve_and_pay(g, c, card_of(await start(g, c)))
+    fakes["set_request"](PACKAGE)  # the LLM read it as flight + hotel
+    card = card_of(await start(g, c, "also book a hotel for 2 nights"))
+    assert [i["item_id"] for i in card["items"]] == ["stay1"]
+    assert '"already_booked": ["leg1"]' in fakes["route"][-1]  # the router is told what is booked
+
+
 async def test_unknown_offer_id_is_rejected(fakes):
     g, c = graph(), cfg()
     await start(g, c)
