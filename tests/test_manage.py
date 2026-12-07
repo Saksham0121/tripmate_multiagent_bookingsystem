@@ -11,7 +11,7 @@ from langgraph.types import Command
 
 from tests.test_flight_agent import FIXTURE as FLIGHT_FIXTURE
 from tests.test_flight_agent import ITEM as LEG
-from tests.test_graph import FLIGHT_FIXTURES
+from tests.test_graph import FLIGHT_FIXTURES, receipt_of
 from tests.test_hotel_agent import HOTELS
 from tripmate.agents.booking_agent import payments, sandbox
 from tripmate.agents.booking_agent import sandbox_pay as gw
@@ -125,6 +125,9 @@ async def test_cancel_my_delhi_hotel_refunds_once(setup):
     assert Money(**q["refund"]) == HOTEL.total  # 13 days before check-in: free cancellation
     out = await setup["resume"]({"action": "approve"})
     assert out["status"] == "booking_cancelled" and ref in text(out)
+    r = receipt_of(text(out))
+    assert r["kind"] == "cancelled" and r["items"][0]["ref"] == ref and r["items"][0]["status"] == "CANCELLED"
+    assert Money(**r["refund"]) == HOTEL.total and Money(**r["fee"]) == Money(amount_minor=0)
     assert (await sandbox.get_booking(pool, me, ref)).status == "CANCELLED"
     assert (await sandbox.get_booking(pool, me, flight_ref)).status == "CONFIRMED"
     assert (await payments.payment_for(pool, key))["refunded_minor"] == HOTEL.total.amount_minor
@@ -139,8 +142,9 @@ async def test_flight_cancel_keeps_the_fee(setup):
     ref, key = await paid_booking(pool, me, FLIGHT)
     q = card(await setup["say"](TripRequest(request_type="cancel_booking", booking_ref=ref.lower())))
     assert Money(**q["refund"]) == FLIGHT.price - Money.from_rupees(3000)
-    await setup["resume"]({"action": "approve"})
+    out = await setup["resume"]({"action": "approve"})
     assert (await payments.payment_for(pool, key))["refunded_minor"] == q["refund"]["amount_minor"]
+    assert Money(**receipt_of(text(out))["fee"]) == Money.from_rupees(3000)
 
 
 async def test_declining_cancel_changes_nothing(setup):

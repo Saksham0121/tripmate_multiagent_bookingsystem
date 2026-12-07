@@ -20,7 +20,15 @@ from langgraph.types import Command, interrupt
 from tripmate.agents.booking_agent import sandbox
 from tripmate.agents.price_agent.pricing import ZERO, offer_price
 from tripmate.orchestrator.nodes import intake
-from tripmate.orchestrator.nodes.common import done, item_label, offer_line, offer_of, request_of
+from tripmate.orchestrator.nodes.common import (
+    done,
+    item_label,
+    offer_line,
+    offer_of,
+    receipt,
+    receipt_item,
+    request_of,
+)
 from tripmate.orchestrator.nodes.manage import apply_change
 from tripmate.orchestrator.state import TripState
 from tripmate.shared import metrics
@@ -118,6 +126,11 @@ def make_book(agents, remember: bool = True):
             refund = Money.model_validate(swap["refund"])
             text += "\n\nYour first choice couldn't be booked, so the option above was booked instead"
             text += f"; {refund.display()} has been refunded for the difference." if refund.amount_minor else "."
+        order = booking_order(state)
+        text += receipt("booked", [receipt_item(refs[i], "CONFIRMED", state["selected"][i], _amount(state, i)) for i in order],
+                        total_paid=_sum([_amount(state, i) for i in order]).model_dump(),
+                        passengers=request_of(state).passengers,
+                        payment_id=(state.get("payment") or {}).get("payment_id"))
         update = {**done(state, text, "booked"), "booking_refs": refs}
         nxt = intake.after_done({**state, **update})  # multi-intent: next sub-request, if any
         return Command(goto=END if nxt == "end" else nxt, update=update)
@@ -197,14 +210,23 @@ def make_compensate(agents):
         refunded = _sum([_amount(state, i) for i in to_refund])
         items = {i.item_id: i for i in request_of(state).items}
         failed = item_label(items[state["failed_item"]["item_id"]])
+        failed_id = state["failed_item"]["item_id"]
+        reason = f"{failed} couldn't be booked ({state['failed_item']['reason']})."
+
+        def items(booked_status: str) -> list[dict]:
+            return [receipt_item(refs.get(i), booked_status if i in refs else ("FAILED" if i == failed_id else "NOT_BOOKED"),
+                                 state["selected"][i], _amount(state, i)) for i in booking_order(state)]
         if cancel_all:
             text = (f"I couldn't book the {failed[:1].lower()}{failed[1:]}, so nothing is booked now. "
                     f"{refunded.display()} has been refunded.")
             if state["failed_item"].get("timed_out"):
                 text = "I didn't hear back about the booking that failed, so I cancelled the trip. " + text
+            text += receipt("refunded", items("CANCELLED"), refund=refunded.model_dump(), reason=reason,
+                            timed_out=bool(state["failed_item"].get("timed_out")))
             return {**done(state, text, "refunded"), "booking_refs": {}, "compensations_done": done_steps}
         kept = "\n".join(f"- **{refs[i]}** · {offer_line(offer_of(state['selected'][i]))}" for i in refs)
         text = (f"Kept your booking:\n\n{kept}\n\nI couldn't book {failed}; "
                 f"{refunded.display()} has been refunded for it.")
+        text += receipt("partially_booked", items("CONFIRMED"), refund=refunded.model_dump(), reason=reason)
         return {**done(state, text, "partially_booked"), "compensations_done": done_steps}
     return compensate

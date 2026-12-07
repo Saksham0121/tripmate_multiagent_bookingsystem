@@ -1,4 +1,5 @@
 import json
+import re
 import uuid
 from datetime import date
 from pathlib import Path
@@ -94,6 +95,12 @@ def fakes(monkeypatch):
     return calls
 
 
+def receipt_of(text: str) -> dict:
+    m = re.search(r"<!--tripmate-receipt (.*?)-->", text, re.DOTALL)
+    assert m, text
+    return json.loads(m.group(1))
+
+
 def cfg():
     return {"configurable": {"thread_id": str(uuid.uuid4())}, "recursion_limit": 25}
 
@@ -143,6 +150,16 @@ async def test_approve_books_demo_pnr(fakes):
     out = await approve_and_pay(g, c, card)
     assert out["status"] == "booked" and out["booking_refs"] == {"leg1": "DEMO-T00001"}
     assert "DEMO" in out["messages"][-1].content and len(fakes["confirm"]) == 1
+    r = receipt_of(out["messages"][-1].content)  # the chat draws this as a booking card
+    assert r["kind"] == "booked" and Money(**r["total_paid"]) == Money(**out["approved_total"])
+    assert [(i["ref"], i["status"], i["offer"]["flight_numbers"]) for i in r["items"]] == [
+        ("DEMO-T00001", "CONFIRMED", out["selected"]["leg1"]["flight_numbers"])]
+
+
+def test_receipt_cannot_be_closed_by_provider_text():
+    from tripmate.orchestrator.nodes.common import receipt
+    text = receipt("booked", [{"offer": {"name": "Evil --> <script>"}}])
+    assert text.count("-->") == 1 and receipt_of(text)["items"][0]["offer"]["name"] == "Evil --> <script>"
 
 
 async def test_hotel_after_a_booked_flight_offers_only_the_hotel(fakes):
@@ -429,6 +446,9 @@ async def test_keep_booked_refunds_only_the_failed_item(fakes):
     g, c, card, _ = await book_package_with_failure(fakes)
     out = await run(g, Command(resume={"action": "keep_booked"}), c)
     assert out["status"] == "partially_booked" and list(out["booking_refs"]) == ["leg1"]
+    r = receipt_of(out["messages"][-1].content)
+    assert r["kind"] == "partially_booked" and [i["status"] for i in r["items"]] == ["CONFIRMED", "FAILED"]
+    assert Money(**r["refund"]) == amount(card["items"][1]["options"][0])
     assert list(fakes["refunds"]) == [f"{out['booking_key']}:refund:stay1"]
     assert fakes["refunds"][f"{out['booking_key']}:refund:stay1"] == amount(card["items"][1]["options"][0])
     assert fakes["cancels"] == {}
@@ -439,7 +459,10 @@ async def test_cancel_all_cancels_flight_and_refunds_everything(fakes):
     out = await run(g, Command(resume={"action": "cancel_all"}), c)
     bk = out["booking_key"]
     assert out["status"] == "refunded" and "hotel near DEL airport" in out["messages"][-1].content
-    assert "stay1" not in out["messages"][-1].content
+    r = receipt_of(out["messages"][-1].content)
+    assert r["kind"] == "refunded" and [i["status"] for i in r["items"]] == ["CANCELLED", "FAILED"]
+    assert Money(**r["refund"]) == Money(**out["approved_total"])
+    assert "stay1" not in out["messages"][-1].content.split("<!--tripmate-receipt")[0]  # visible text only
     assert list(fakes["cancels"]) == [f"{bk}:cancel:leg1"]
     assert fakes["cancels"][f"{bk}:cancel:leg1"][1] == amount(card["items"][0]["options"][0])  # our fault: full refund
     assert sorted(fakes["refunds"]) == [f"{bk}:refund:leg1", f"{bk}:refund:stay1"]

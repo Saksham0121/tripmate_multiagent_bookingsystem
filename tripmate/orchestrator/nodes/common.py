@@ -1,12 +1,21 @@
 """Helpers shared by orchestrator nodes."""
 
+import json
 from datetime import timedelta
 
 from langchain_core.messages import AIMessage
 from pydantic import TypeAdapter
 
 from tripmate.orchestrator.state import TripState
-from tripmate.shared.schemas import FlightItem, FlightOffer, HotelItem, HotelOffer, TripItem, TripRequest
+from tripmate.shared.schemas import (
+    FlightItem,
+    FlightOffer,
+    HotelItem,
+    HotelOffer,
+    Money,
+    TripItem,
+    TripRequest,
+)
 
 MAX_OPTIONS = 5
 ITEM = TypeAdapter(TripItem)
@@ -15,6 +24,19 @@ ITEM = TypeAdapter(TripItem)
 def done(state: TripState, text: str, status: str) -> dict:
     """Final reply of a request: the next user message starts a new request."""
     return {"messages": [AIMessage(text)], "turn_start": len(state["messages"]) + 1, "status": status}
+
+
+def receipt(kind: str, items: list[dict], **extra) -> str:
+    """Structured receipt appended to a reply; the web chat draws it as a card (the text before it is the fallback).
+    Built only from state and the ledger, never from LLM output."""
+    data = json.dumps({"kind": kind, "items": items, **extra}, default=str, ensure_ascii=False)
+    # ">" only occurs inside JSON strings: escaped, provider text such as a hotel name can't close the comment.
+    return "\n\n<!--tripmate-receipt " + data.replace("<", "\\u003c").replace(">", "\\u003e") + "-->"
+
+
+def receipt_item(ref: str | None, status: str, offer: dict, amount: Money) -> dict:
+    return {"ref": ref, "status": status, "amount": amount.model_dump(),
+            "offer": {k: v for k, v in offer.items() if k != "description"}}  # long untrusted text: not shown
 
 
 def request_of(state: TripState) -> TripRequest:

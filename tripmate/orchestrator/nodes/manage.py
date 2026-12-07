@@ -17,7 +17,7 @@ from langgraph.types import Command, interrupt
 
 from tripmate.agents.booking_agent import payments, sandbox
 from tripmate.agents.price_agent import pricing
-from tripmate.orchestrator.nodes.common import done, request_of
+from tripmate.orchestrator.nodes.common import done, receipt, receipt_item, request_of
 from tripmate.orchestrator.ranking import TIME_WINDOWS
 from tripmate.shared import geo
 from tripmate.shared.schemas import BookingView, FlightItem, FlightOffer, Money, TripRequest
@@ -169,17 +169,23 @@ def make_cancel_booking(agents):
         key = f"cancel:{b.booking_ref}"  # one cancellation and one refund per booking, whatever re-runs
         await agents.call("cancel_booking", {"booking_ref": b.booking_ref, "refund": refund.model_dump(), "key": key},
                           user_id=_user(config))
+        fee = b.price - refund if refund.amount_minor < b.price.amount_minor else Money(amount_minor=0)
+
+        def card(note: str | None = None) -> str:
+            return receipt("cancelled", [receipt_item(b.booking_ref, "CANCELLED", b.item, b.price)],
+                           refund=refund.model_dump(), fee=fee.model_dump(), note=note)
         if not refund.amount_minor:
-            return done(state, f"Cancelled **{b.booking_ref}** ({b.title}). No refund is due under the fare rules.",
-                        "booking_cancelled")
+            return done(state, f"Cancelled **{b.booking_ref}** ({b.title}). No refund is due under the fare rules."
+                        + card(), "booking_cancelled")
         try:
             await agents.call("refund_from", {"booking_keys": b.payment_keys, "amount": refund.model_dump(),
                                               "key": key}, user_id=_user(config))
         except payments.PaymentError as e:
             return done(state, f"Cancelled **{b.booking_ref}**, but the refund of {refund.display()} couldn't be "
-                               f"sent automatically ({e}). Support will follow up.", "booking_cancelled")
-        return done(state, f"Cancelled **{b.booking_ref}** ({b.title}). {refund.display()} has been refunded.",
-                    "booking_cancelled")
+                               f"sent automatically ({e}). Support will follow up."
+                        + card("The refund couldn't be sent automatically. Support will follow up."), "booking_cancelled")
+        return done(state, f"Cancelled **{b.booking_ref}** ({b.title}). {refund.display()} has been refunded."
+                    + card(), "booking_cancelled")
     return cancel_booking
 
 

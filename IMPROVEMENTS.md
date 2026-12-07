@@ -4,6 +4,13 @@ A running summary of the work done on TripMate, newest first. One bullet per cha
 
 ## 2026-12-07
 
+- **Booking and cancellation results now show as detailed cards.** They used to be one line of text. Each card shows:
+  - **Flights:** airline and flight number, departure and arrival times and airports, duration, stops, date, passengers, booking reference and fare.
+  - **Hotels:** name, stars, rating, distance, check-in and check-out dates, nights, nightly price, amenities, booking reference and total.
+  - **Money and status:** total paid and payment ID, cancellation fee and refund, and a status badge per item (Confirmed, Cancelled, Couldn't book).
+  - **Partial failures:** "hotel failed after the flight" outcomes get the same card, saying what couldn't be booked.
+
+  Card data comes from the booking records, never from the AI. Checked with updated automated tests (361 pass), a visual check in light and dark mode, and a live book-then-cancel run.
 - **Booking a hotel right after a flight offered the flight again.** After "book a flight from Delhi to Mumbai" was booked, "also book a hotel for 2 nights" showed the same flight again next to the hotels, so it could have been booked twice. TripMate now tells the model which items are already booked, and code removes any already-booked item from the next request. The follow-up shows only the hotel (near the arrival airport, from the arrival date). Checked with a new automated test (360 pass) and two live replays of the original conversation.
 - **"Flight booked, hotel failed" now works the way the architecture describes (§10.2).** Before, TripMate could only ask "keep the flight or cancel everything?". Now:
   - **Short network errors are retried.** A booking that fails on a timeout or dropped connection is retried up to 3 times with the same idempotency key, so a retry can never book twice. A real rejection from the hotel is not retried.

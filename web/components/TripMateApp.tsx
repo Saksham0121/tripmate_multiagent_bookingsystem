@@ -30,6 +30,7 @@ import { NotificationBell } from "@/components/NotificationBell";
 import { Preferences } from "@/components/Preferences";
 import { PartialFailureCard, type PartialFailurePayload } from "@/components/PartialFailureCard";
 import { PaymentStep, type PaymentPayload } from "@/components/PaymentStep";
+import { ReceiptAwareMarkdown } from "@/components/ReceiptCard";
 
 const noop = () => () => {};
 
@@ -230,6 +231,7 @@ function Shell({ userName, admin }: { userName: string; admin: boolean }) {
             className="min-h-0 flex-1"
             welcomeScreen={Welcome}
             labels={{ chatInputPlaceholder: "Where to, and when?" }}
+            messageView={{ assistantMessage: { markdownRenderer: ReceiptAwareMarkdown } }}
           />
         </div>
         {tab === "prefs" && <div className="py-6"><Preferences /></div>}
