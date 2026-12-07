@@ -32,7 +32,7 @@ type Item = { ref: string | null; status: Status; amount: Money; offer: Flight |
 // A booking in a trips card ("which city is my hotel in?"): built from the ledger, never by the LLM.
 type TripItem = Item & {
   kind: "flight" | "hotel";
-  title: string; // from the ledger, e.g. "IndiGo 6E 656 BOM→DEL"
+  title?: string; // from the ledger, e.g. "IndiGo 6E 656 BOM→DEL" (absent in cards sent before it was added)
   city: string | null;
   starts_on: string;
   upcoming: boolean;
@@ -212,10 +212,12 @@ function TripRow({ item, open }: { item: TripItem; open: boolean }) {
   const o = item.offer;
   const flight = isFlight(o) ? o : null;
   const hotel = isFlight(o) ? null : o;
-  const title =
-    flight && flight.origin && flight.destination
-      ? `${flight.airline} ${flight.flight_numbers.join(", ")} · ${flight.origin} → ${flight.destination}`
-      : item.title;
+  const number = flight ? `${flight.airline} ${flight.flight_numbers.join(", ")}` : "";
+  const title = !flight
+    ? hotel!.name
+    : flight.origin && flight.destination
+      ? `${number} · ${flight.origin} → ${flight.destination}`
+      : (item.title ?? number); // older bookings: the route is only in the ledger title
   const active = item.status === "CONFIRMED" && item.upcoming;
   const when = flight
     ? `${shortDay(flight.departs_at)} · ${hhmm(flight.departs_at)} → ${hhmm(flight.arrives_at)}`
