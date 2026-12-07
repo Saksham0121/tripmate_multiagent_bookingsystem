@@ -2,6 +2,16 @@
 
 Continues [report7Dec.md](report7Dec.md). Newest first. One bullet per change: what was wrong or missing, what changed, and how it was checked.
 
+- **Full feature audit against the architecture.** Every request type, follow-up and demo switch was run through the real agents and AI models with recorded search data, so no paid searches were used. These were found and fixed:
+  - **Demo switches never fired from the chat.** Searches and price re-checks didn't say which user was acting, so the scenario switches (price jump, Akasa conflict, prompt injection, provider timeout, hotel question) did nothing outside the tests. They now pass the user, and all five were checked working end to end.
+  - **"Is it cheaper on the 16th instead of the 15th?"** answered "couldn't find flights". It now compares the dates and says which is cheapest, or that the fare is the same on every date.
+  - **"Can I book business class for a 2-hour flight?"** answered "the policy doesn't cover that". Policy search now matches exact words as well as meaning, and 12 sample questions all get the right answer and section.
+  - **"Only ones with free breakfast"** was ignored. It now filters to hotels with free breakfast (a paid breakfast no longer counts), hotel results say "free breakfast", and a remembered breakfast preference moves those hotels up. Claude's hotel search has the same option.
+  - **The chat after a restart.** The welcome screen with example prompts had disappeared, and after a web restart the old conversation came back in the wrong order. The welcome screen is back, and the chat is restored in order from the saved conversation, for its owner only.
+  - **My Trips redesigned:** Upcoming and Past-and-cancelled sections, the city on each booking, full details on click, and Change date / Cancel only where they make sense.
+  - **Notifications** show when each happened, and the panel no longer runs off the screen on phones.
+  - **Fewer paid searches:** a search result is reused for 30 minutes instead of 5, so narrowing a search or asking again costs nothing.
+  - **Checked** with 414 automated tests, 32 live AI tests and the browser on desktop and mobile.
 - **Booking answers are now a detailed card, not a text list.** Asking about your trips shows a card with a one-line summary on top, such as "4 hotels in 3 cities · 4 upcoming" or "Your hotel X is in Mumbai". Bookings are grouped by city.
   - **Each booking** shows what it is, its dates (and times for flights or nights for hotels), its price and its status. Selecting it opens the full details: check-in and check-out, nightly price, reference, amenities, flight times and passengers, and any refund.
   - **Upcoming trips come first.** Cancelled, changed and past ones sit at the bottom of each city, dimmed.

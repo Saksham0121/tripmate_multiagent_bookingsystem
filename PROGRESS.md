@@ -207,6 +207,10 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 | 2026-12-02 | In compose the Notification Agent's container runs the outbox relay + Redis consumer (API: `RUN_EVENT_WORKER=false`) | The agent that owns delivery runs it; single-process dev keeps it in the API |
 | 2026-12-02 | Schema bootstrap under a Postgres advisory lock | 7 agent containers starting together deadlocked on the ALTERs (found in compose) |
 | 2026-12-02 | CopilotKit runtime telemetry disabled (`COPILOTKIT_TELEMETRY_DISABLED=true` in `web/.env.local`) | Privacy; nothing leaves the machine unasked |
+| 2026-12-07 | Graph search/reprice calls carry `user_id` | Demo switches are per user; without it they never fired from the chat |
+| 2026-12-07 | Policy retrieval = vector + Postgres full-text (OR), fused by reciprocal rank | Small policy: exact words ("business class") must always find their section |
+| 2026-12-07 | SerpApi results cached 30 min (`SERPAPI_CACHE_TTL_S`) | 250 searches/month; the sandbox reprice re-checks prices before payment anyway |
+| 2026-12-07 | Chat history restored from the checkpoint (owner-checked endpoint) when the web runner has none | Web restarts lost the visible chat while Python still had it |
 | 2026-12-07 | Web chat thread id per user in localStorage, replayed by CopilotKit's InMemoryAgentRunner (owner-scoped via identifyUser); lost on web restart | Smallest fix for reloads; persistent runner when restarts matter |
 | 2026-12-07 | A refined search stays a search unless the turn has a booking word or a pick (code guard after the router) | Model alone flipped "only after 6pm" into a booking |
 | 2026-12-07 | Claude's chosen options travel as `pick` ids in the continue link; the web card only pre-selects them, the user still approves | Approval stays in the web app (RULES); ids are deterministic so they match the re-run |
@@ -231,6 +235,54 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 ---
 
 ## Session log
+
+### 2026-12-07 (session 17): full feature audit against the architecture
+**Done (owner request: test every feature, fix and improve existing ones, no new agents, spend as little SerpApi as possible):**
+- **Feature walk-through.** A scratch script drove the real graph through ~40 messages covering all 12 request types, follow-ups, multi-intent, clarifying questions and the 6 demo switches. It used the real LLM router, policy agent and embeddings, real A2A agents, the real sandbox and payment simulator, and the test database. SerpApi was replaced by recorded responses, so it used 0 real searches.
+- **Live tests:** `pytest -m live` gave 32/32 (real Groq/Gemini, no SerpApi). Groq's daily token limit ran out during the run; the second key and the Gemini fallback carried on.
+
+**Fixed:**
+1. **Demo switches never fired from the chat.** Search and reprice called the agents without the user, so the per-user switches `price_jump`, `policy_akasa`, `inject_text`, `provider_timeout` and `hotel_tie` were never taken (their tests called the agents directly). `search_item` and `reprice` now pass `user_id`. Graph test added.
+2. **Fare questions.** "The 16th instead of the 15th" came back as two legs, and one date with no flights turned the whole answer into "couldn't find flights".
+   - The router prompt now asks for one leg, and code (`router._one_leg_per_route`) folds repeated routes into a date range.
+   - `after_rank` gives up only when every date is empty.
+   - Tied fares say "Same lowest fare on every date".
+3. **Policy answers missed sections.** "Business class for a 2-hour flight?" retrieved only hotel sections, so the answer was "not covered".
+   - Hybrid retrieval now fuses vector search with Postgres full-text OR matching (reciprocal rank fusion).
+   - 12 sample questions now answer correctly with the right section, and the off-topic one is still refused.
+   - The new test fails without the fusion.
+4. **Free breakfast.** "Only ones with free breakfast" was ignored, and paid "Breakfast ($)" counted as breakfast.
+   - New `HotelItem.free_breakfast` (router field, hard filter, Claude's `search_hotels` argument).
+   - Hotel lines show "free breakfast".
+   - The remembered breakfast preference now reorders results (soft).
+5. **Welcome screen gone** since the reload fix, because CopilotKit hides it for any saved thread id. A `chatView` wrapper restores it for empty chats.
+6. **Chat after a web restart.** The chat looked empty, then the next message pulled the old history back in the wrong order. New owner-checked `GET /threads/{id}/messages` and web route `/api/threads/[id]`. The chat view loads the history once when the thread connects empty. Test covers owner, other user, no auth and a bad id.
+7. **UI:**
+   - **My Trips:** redesigned with Upcoming (soonest first) and Past-and-cancelled sections, the city on each row, expandable full details reusing the trips-card blocks, and Change date / Cancel only for upcoming confirmed bookings. `/trips` adds `city` and `passengers`.
+   - **Notifications:** each shows a relative time, and the panel stays on screen on phones.
+   - **Trips card:** titles wrap instead of being cut off.
+   - **Lint:** the logo uses `next/link`, which fixes the only eslint error.
+8. **SerpApi:** results are reused for 30 minutes (`SERPAPI_CACHE_TTL_S`, was 5), so refinements and repeats cost no search.
+
+**Checked and correct (no change):**
+- search, "make it Air India", "book the second one", package, round trip;
+- change date (fee + fare difference), cancel with refund;
+- what's my PNR / list / hotel city;
+- partial failure (keep the flight, refund the hotel);
+- failed then retried payment;
+- multi-intent; missing-field questions; out of scope;
+- preferences (no red-eye, IndiGo first);
+- prompt injection flagged and stripped.
+
+**Tests:** offline 414 passed, 32 deselected; live 32/32; ruff, `tsc` and eslint clean. Whole Docker stack rebuilt. Browser (Alice) checked: welcome screen, business-class answer with §2.2 in the real stack, history after a web restart in order, My Trips desktop and mobile, notifications, admin panel. Real SerpApi searches this session: 0.
+
+**Not done / limits:**
+- A pending approval card is not restored after a web restart; the chat history is.
+- The demo banner from ARCHITECTURE §1A stays removed (owner request, commit 05fff76).
+- DEMO-R8PNOT has no past stay: it was booked before stays were saved.
+- No live browser booking this session, to save SerpApi; the booking path was covered by the walk-through and earlier sessions.
+
+**Next:** push `phase-5` when asked.
 
 ### 2026-12-07 (session 17): "no results" no longer reads as "search is down"
 **Done:** while using the MCP tools, DEL→BLR on 21 Dec failed with "search is not responding". The stack and SerpApi were fine (171/250 searches left). Google Flights had returned "hasn't returned any results", even uncached. `serpapi_client._checked` raised that as a `SearchError`, so the graph took the `search_failed` path. Now a provider "hasn't returned any results" answer (Flights or Hotels) comes back as an empty result. The graph's existing `no_results` node then asks the user to relax something. Real provider errors still raise.
