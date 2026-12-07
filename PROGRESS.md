@@ -260,6 +260,13 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 
 **Note:** running Claude sessions need an app restart (or `/mcp` reconnect) to see `choose_options`.
 
+**Booking lookup (owner request):** "in which city is my hotel booked in?" used to list every booking. Now the router reads booking questions as `booking_status` (one) or `list_trips` (several), with what was said (kind, city, date). The trips node filters the user's own **confirmed** bookings in code (`manage.wanted`) and answers:
+- for one hotel: "Your hotel X is in **City**";
+- for several hotels: grouped by city;
+- otherwise: a filtered list.
+
+Hotel cities come from the nearest known airport within 50 km (`geo.city_near`). `state.last_booked` carries the refs of the latest booking across turns, so "my hotel" right after booking one means that one. 4 new tests in test_manage; offline 403 passed, ruff clean. API container rebuilt. Live as Alice: the question grouped her 4 hotels into Mumbai, Delhi and Goa; "only the Delhi ones" gave the 2 Delhi hotels; "and my flights to Delhi?" gave her 4 BOM→DEL flights.
+
 **Next:** push `phase-5` when asked.
 
 ### 2026-12-07 (session 15): Phase 5, MCP server (v2)
