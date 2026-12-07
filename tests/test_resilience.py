@@ -161,3 +161,18 @@ async def test_search_cache_is_namespaced(monkeypatch):
     monkeypatch.setattr(serpapi_client, "_cache_get", cache_get)
     await serpapi_client.search({"q": "namespaced"}, "flight")
     assert keys and keys[0].startswith(get_settings().redis_prefix + "serpapi:")
+
+
+async def test_empty_flight_result_is_retried_without_serpapi_cache(monkeypatch, serpapi_breaker):
+    """SerpApi can keep serving a cached 'no results' for a query that has flights."""
+    calls = []
+
+    async def fetch(params):
+        calls.append(params.get("no_cache"))
+        return {"best_flights": [1]} if params.get("no_cache") else {"error": serpapi_client.NO_RESULTS}
+    monkeypatch.setattr(serpapi_client, "_fetch", fetch)
+    monkeypatch.setattr(serpapi_client, "PROVIDER_RPS", 1000)
+    params = {"engine": "google_flights", "q": f"retry-{uuid.uuid4()}"}
+    assert await serpapi_client.search(params, "flight") == {"best_flights": [1]}
+    assert await serpapi_client.search(params, "flight") == {"best_flights": [1]}  # cached under the original query
+    assert calls == [None, "true"]

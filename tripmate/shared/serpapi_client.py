@@ -21,6 +21,7 @@ CACHE_TTL_S = 300
 PROVIDER_RPS = 1          # SerpApi calls per second across all processes
 MAX_WAIT_S = 2            # wait at most this long for a rate-limit slot, then fail fast
 COALESCE_WAIT_S = 15      # followers wait this long for the leader's result
+NO_RESULTS = "Google Flights hasn't returned any results for this query."
 
 
 class SearchError(RuntimeError):
@@ -97,6 +98,9 @@ async def search(params: dict, what: str) -> dict:
                     return _checked(raw, what)
         try:
             raw = await _call_provider(params, what)
+            # SerpApi can keep serving a cached empty flight result; ask once for a fresh one (costs one search).
+            if params.get("engine") == "google_flights" and raw.get("error") == NO_RESULTS:
+                raw = await _call_provider({**params, "no_cache": "true"}, what)
         except SearchError as e:  # followers see the failure at once instead of waiting it out
             await _cache_set(key, {"error": str(e), "__transient__": True}, ttl=5)
             raise
