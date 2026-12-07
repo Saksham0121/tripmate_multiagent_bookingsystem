@@ -90,6 +90,15 @@ CREATE TABLE IF NOT EXISTS scenario_audit (
     action   text NOT NULL,
     at       timestamptz NOT NULL DEFAULT now()
 );
+CREATE TABLE IF NOT EXISTS mcp_audit (  -- Phase 5: one row per MCP tool call; arguments hashed, never stored
+    id        bigserial PRIMARY KEY,
+    user_hash text NOT NULL,
+    tool      text NOT NULL,
+    args_hash text NOT NULL,
+    outcome   text NOT NULL,
+    trace_id  text,
+    at        timestamptz NOT NULL DEFAULT now()
+);
 CREATE TABLE IF NOT EXISTS webhook_events (
     event_id    text PRIMARY KEY,
     type        text NOT NULL,
