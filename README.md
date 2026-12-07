@@ -2,7 +2,8 @@
 
 Chat to search and book flights and hotels, change or cancel bookings, ask travel-policy questions and say
 "like my Goa trip". An orchestrator (LangGraph) and seven agents talk over **A2A** (the Hotel Agent runs on Google
-ADK). **Demo mode:** real flight and hotel data, no real tickets, no real money.
+ADK). **Demo mode:** real flight and hotel data, no real tickets, no real money. You can also use it from Claude
+Desktop or Claude Code through its **MCP server** (section 7).
 
 Design: [ARCHITECTURE.md](ARCHITECTURE.md) · [COMPONENTS.md](COMPONENTS.md) · Plan: [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md) ·
 Rules: [RULES.md](RULES.md) · Status: [PROGRESS.md](PROGRESS.md) · Operations: [docs/RUNBOOK.md](docs/RUNBOOK.md) ·
@@ -130,7 +131,7 @@ Docker (section 3) and local dev use the same ports: stop one before starting th
 Needs `make up` (Postgres + Redis) and `uv sync`. The offline suite needs no API keys.
 
 ```bash
-make test                                          # ~350 offline tests (~15 s): fixtures, fake LLM, real Postgres/Redis
+make test                                          # ~390 offline tests (~15 s): fixtures, fake LLM, real Postgres/Redis
 uv run pytest -q -m live                           # tests against the real Groq/Gemini (needs keys)
 uv run pytest -q -m live tests/redteam             # red-team messages through the real LLM router (~2 min)
 uv run python scripts/crash_drill.py --runs 2      # kill -9 drills + ledger checks (test DB, ~1 min)
@@ -156,3 +157,36 @@ uv run python scripts/load_test.py --help          # load generator (see docs/LO
   `uv run python scripts/record_fixtures.py` (about 4 SerpApi searches).
 - **A change doesn't show up in Docker:** rebuild that service: `docker compose --profile stack build web` (or `api`),
   then `up -d --wait`.
+
+## 7. Use TripMate from Claude Desktop or Claude Code (MCP server)
+
+TripMate is also an MCP server for **you, on this laptop** (stdio, one user). Your MCP client can search flights and
+hotels, ask policy questions, see your trips and notifications, manage preferences and plan a trip. It **can't
+approve, pay, book or cancel**: a plan stops at the approval step and gives you a link that opens the web app with
+the request ready. Press **Send** there, then approve and pay as usual. Design: ARCHITECTURE §13.
+
+1. Postgres and Redis must be running (`make up`, or the Docker stack), and you need a TripMate account (sign up in the
+   web app).
+2. In `.env`, set:
+   - `MCP_AGENT_JWT_SECRET`: a new secret, different from `AGENT_JWT_SECRET`
+     (`python -c "import secrets; print(secrets.token_urlsafe(36))"`);
+   - `MCP_USER_ID`: your user id (`docker compose exec postgres psql -U tripmate -d tripmate -c
+     "SELECT id FROM \"user\" WHERE email='you@example.com'"`).
+   - Optional: `MCP_TOOLS` (default `read,memory,plan`), `MCP_SEARCHES_PER_DAY` (default 10).
+   Keep `AGENT_CARD_URLS` empty: the MCP server runs the agents in its own process.
+3. Add it to your client (replace the path):
+   - **Claude Code:**
+     ```bash
+     claude mcp add tripmate -- uv --directory /path/to/tripmate_multiagent run python -m tripmate.mcp_server
+     ```
+   - **Claude Desktop** (`claude_desktop_config.json`):
+     ```json
+     {"mcpServers": {"tripmate": {"command": "uv",
+       "args": ["--directory", "/path/to/tripmate_multiagent", "run", "python", "-m", "tripmate.mcp_server"]}}}
+     ```
+   No keys go in the client config; the server reads `.env`.
+4. Ask, for example: *"Use TripMate to find the cheapest non-stop flight from Mumbai to Delhi on 15 December."*
+
+Searches use your SerpApi quota: each `search_*`, `plan_trip` and `continue_trip` call counts against
+`MCP_SEARCHES_PER_DAY`. Every tool call is logged to the `mcp_audit` table (arguments hashed). To test without a client:
+`npx @modelcontextprotocol/inspector uv run python -m tripmate.mcp_server`.

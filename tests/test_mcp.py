@@ -209,7 +209,7 @@ def test_gate_never_resumes_an_interrupt():
 
 async def test_plan_stops_at_approval_and_hands_off_to_the_web(mcp, fakes, pool):
     out = data(await mcp.call_tool("plan_trip", {"request": "Cheapest flight BOM to DEL on 15 Dec"}))
-    assert out["paused_for"] == "approve_trip" and out["options"]["leg1"]
+    assert out["status"] == "paused" and out["paused_for"] == "approve_trip" and out["options"]["leg1"]
     assert out["continue_url"].startswith(get_settings().web_base_url + "/?ask=Cheapest%20flight")
     assert fakes["orders"] == [] and fakes["confirm"] == []  # no payment order, no booking
     refused = await mcp.call_tool("continue_trip", {"conversation_id": out["conversation_id"], "message": "approve"})

@@ -3,9 +3,9 @@
 > Updated at the **end of every coding session** (RULES.md #4).
 > Newest session log entry goes on top. Task IDs refer to [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md).
 
-**Current phase:** Phase 4 🔨 in progress ([docs/plans/phase-4.md](docs/plans/phase-4.md)): P4.1–P4.8 done, P4.9 docs written (rehearsal + full Docker/web fresh-clone check left), P4.10 blocked
+**Current phase:** Phase 4 🔨 in progress ([docs/plans/phase-4.md](docs/plans/phase-4.md)): P4.1–P4.8 done, P4.9 docs written (rehearsal + full Docker/web fresh-clone check left), P4.10 blocked. **Phase 5 (MCP server, v2) 🔨** on branch `phase-5` (from `phase-4`): built and tested, browser check of the web hand-off left ([docs/plans/mcp-server.md](docs/plans/mcp-server.md))
 **Mode:** demo (no real bookings, no real money)
-**Last updated:** 2026-12-07 (session 14)
+**Last updated:** 2026-12-07 (session 15)
 
 ---
 
@@ -48,6 +48,7 @@
 | 2. Full booking engine | ✅ Done | 12 / 12 | 6 / 6 | [docs/plans/phase-2.md](docs/plans/phase-2.md) |
 | 3. Memory, policy and A2A | ✅ Done | 11 / 11 | 6 / 6 | [docs/plans/phase-3.md](docs/plans/phase-3.md) |
 | 4. Hardening and interview demo | 🔨 In progress | 8 / 10 | 3 / 5 | [docs/plans/phase-4.md](docs/plans/phase-4.md) |
+| 5. MCP server (v2) | 🔨 In progress | 9 / 10 (P5.3 out of scope) | 7 / 8 | [docs/plans/mcp-server.md](docs/plans/mcp-server.md) |
 
 Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 
@@ -109,12 +110,28 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 - [ ] P4.9 Docs + demo script (docs written; backend fresh clone verified with no keys; left: timed rehearsal + Docker/web fresh-clone run)
 - [ ] P4.10 Part 4 coding task
 
+### Phase 5: MCP server (v2), branch `phase-5`
+- [x] P5.0 Design docs (plan, DEVELOPMENT_PLAN, ARCHITECTURE §13, COMPONENTS §6)
+- [x] P5.1 stdio server + startup checks (`python -m tripmate.mcp_server`, `make mcp`)
+- [x] P5.2 Agent-token issuer `tripmate-mcp` with scope allow-list
+- [ ] ~~P5.3 OAuth~~ (not in v1: local single user, owner decision)
+- [x] P5.4 Read tools + resources + prompts
+- [x] P5.5 Memory tools
+- [x] P5.6 Rate limit, daily search budget, `mcp_audit`, trace spans
+- [x] P5.7 plan_trip / continue_trip / request_cancellation (stop at first pause, never resume) + web `?ask=` banner (banner not yet seen in a browser)
+- [x] P5.8 Injection + isolation tests
+- [x] P5.9 Security addendum (pip-audit clean)
+- [x] P5.10 README §7
+
 ---
 
 ## Decisions
 
 | Date | Decision | Why |
 |---|---|---|
+| 2026-12-07 | Phase 5: MCP server over stdio for the owner only (`MCP_USER_ID`), no OAuth | Owner: "only me, locally"; remote access stays a later upgrade (plan §11) |
+| 2026-12-07 | MCP planning tools never resume an interrupt; the web app re-runs the request from a `?ask=` link | Keeps every money step in the web app; CopilotKit v2 can't reliably open another thread's pending interrupt |
+| 2026-12-07 | Agents accept a second token issuer `tripmate-mcp` only for read/memory scopes | Least privilege for an outside LLM client (RULES.md #13, #19) |
 | 2026-12-02 | Web UI (Next.js + CopilotKit/AG-UI) is the only user channel; Telegram removed | Owner request; AG-UI handles streaming + LangGraph interrupts |
 | 2026-12-02 | Demo mode: real search (SerpApi), Razorpay test payments, Sandbox Provider for bookings | No real bookings yet; Duffel test airline can't match real IndiGo/Air India offers |
 | 2026-12-02 | pgvector over Qdrant | Small per-user data; Postgres already needed for checkpoints and bookings |
@@ -210,6 +227,12 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 ---
 
 ## Session log
+
+### 2026-12-07 (session 15): Phase 5, MCP server (v2)
+**Done:** owner asked for an MCP server ("only me, locally", then "implement as v2"). Plan `docs/plans/mcp-server.md`; Phase 5 in DEVELOPMENT_PLAN, ARCHITECTURE §13, COMPONENTS §6. `tripmate/mcp_server/` (official `mcp==2.3.0`, stdio): 12 tools, 2 resources, 2 prompts. Agents accept a second issuer `tripmate-mcp` (own secret) only for read/memory scopes. Planning tools run the graph until it finishes or pauses and never resume; a pause returns the card's numbers + `continue_url` (`web/?ask=…`), and the web shows a "Continue this request from Claude?" banner (Send / Dismiss). Per-user 30 calls/min + daily search budget, `mcp_audit` table, `mcp.<tool>` spans. README §7, `.env.example`, `make mcp`, SECURITY_REVIEW addendum.
+**Tests:** `uv run pytest -q` → 392 passed, 32 deselected (+5 issuer tests in test_a2a, +21 in test_mcp incl. a real stdio round trip); ruff clean; web `tsc` clean (eslint: only the existing header `<a href="/">` error). pip-audit: 0 known vulnerabilities. **Smoke over real stdio** against the dev DB as Alice, `PROVIDER_MODE=fixtures`: tools/resources listed, 10 trips, 58 BOM→DEL flights sorted, `plan_trip` stopped at `approve_trip` with the continue link, policy answer via real Groq. Not checked: the web banner in a browser (the running Docker web container has the old build), Claude Desktop/Code as the client.
+**Decisions:** see Decisions table (stdio single user, no-resume gate + web re-run instead of a thread deep link, second issuer).
+**Blockers:** none. **Next:** rebuild the web container (owner's OK) and click through `?ask=`; add the server to Claude Code/Desktop per README §7 (needs `MCP_AGENT_JWT_SECRET` and `MCP_USER_ID` in `.env`).
 
 ### 2026-12-07 (session 14)
 **Done:** rebuilt and started the Docker stack with Phase 4 code. **Verified:** containers healthy, `auth:migrate` up to date, API `/health` ok (demo mode), web `/login` 200. No code changes, no tests run. **Next:** DEMO_SCRIPT rehearsal.

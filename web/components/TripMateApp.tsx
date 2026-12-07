@@ -96,6 +96,43 @@ function useAsk() {
   };
 }
 
+// A plan started from Claude (TripMate's MCP server) links here with ?ask=<the request>. Nothing is sent until the
+// user presses Send, so a crafted link can only pre-fill text; approval and payment then run as usual.
+function ContinueFromClaude() {
+  const ask = useAsk();
+  const [text, setText] = useState(() => new URLSearchParams(window.location.search).get("ask")?.trim().slice(0, 500) ?? "");
+  if (!text) return null;
+  const close = () => {
+    window.history.replaceState(null, "", window.location.pathname);
+    setText("");
+  };
+  return (
+    <section aria-label="Request from Claude" className="mt-4 rounded-xl border border-line bg-raised px-4 py-3">
+      <p className="text-sm text-muted">Continue this request from Claude?</p>
+      <p className="mt-1 text-[0.9375rem] text-ink">{text}</p>
+      <div className="mt-3 flex gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            close();
+            void ask(text);
+          }}
+          className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:opacity-90 dark:text-[oklch(17%_0.006_260)]"
+        >
+          Send
+        </button>
+        <button
+          type="button"
+          onClick={close}
+          className="rounded-lg border border-line px-4 py-2 text-sm text-muted hover:bg-sunken hover:text-ink"
+        >
+          Dismiss
+        </button>
+      </div>
+    </section>
+  );
+}
+
 const EXAMPLES = [
   { icon: Plane, text: "Book the cheapest non-stop morning flight from Mumbai to Delhi on 15 December" },
   { icon: BedDouble, text: "A 4-star hotel near Delhi airport on 15 December for 1 night" },
@@ -225,6 +262,7 @@ function Shell({ userName, admin }: { userName: string; admin: boolean }) {
       </header>
       <main className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col px-4">
         <ApprovalInterrupt />
+        <ContinueFromClaude />
         {/* The chat stays mounted so a conversation survives a look at My Trips. */}
         <div className={tab === "chat" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
           <CopilotChat

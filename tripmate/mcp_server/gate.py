@@ -55,7 +55,8 @@ async def run(text: str, thread_id: str) -> dict[str, Any]:
            "options": options(values.get("ranked")), "provider_note": PROVIDER_NOTE}
     if snap.interrupts:
         card = snap.interrupts[0].value
-        out.update(paused_for=card.get("type"), card=card, continue_url=continue_url(values), note=WEB_ONLY)
+        out.update(status="paused", paused_for=card.get("type"), card=card, continue_url=continue_url(values),
+                   note=WEB_ONLY)
     return out
 
 

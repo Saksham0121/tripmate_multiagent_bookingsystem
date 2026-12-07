@@ -1,6 +1,6 @@
 # TripMate MCP Server: Plan (proposed Phase 5)
 
-> Status: **approved by the owner 2026-12-07 ("implement as v2"), being built as Phase 5 on branch `phase-5`.**
+> Status: **approved by the owner 2026-12-07 ("implement as v2"), built as Phase 5 on branch `phase-5` (session 15); see PROGRESS.md for what was verified.**
 > Before any code (RULES.md #2, #3): the owner approves this plan, it is added to DEVELOPMENT_PLAN.md as Phase 5
 > (after Phase 4 is done), and the design goes into ARCHITECTURE.md and COMPONENTS.md §6 (the "A2A vs MCP" section,
 > which today says "no need for MCP until a tool is shared across LLM clients"). This plan is that trigger.

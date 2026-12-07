@@ -49,10 +49,28 @@ real bookings or money). Automated checks live in `tests/test_security.py`, `tes
 - **Admins are an email allow-list** (`ADMIN_EMAILS`). Upgrade path: Better Auth roles when there's more than one admin.
 - **Keys pasted into chat earlier** (Langfuse secret and others) should be rotated before any public demo.
 
+## MCP server addendum (Phase 5, 2026-12-07)
+
+| Area | Result |
+|---|---|
+| Transport | stdio only: no port, so nothing on the network can reach it. Logs go to stderr; a real stdio round-trip test fails if anything else writes to stdout. |
+| Identity | `MCP_USER_ID` from `.env`, checked against the `user` table at startup; never a tool argument. Startup also refuses a missing/short MCP secret, one equal to `AGENT_JWT_SECRET`, live keys, unknown `MCP_TOOLS` groups. |
+| Money | No tool can approve, pay, book, change, cancel or refund. Planning tools run the graph until it pauses and never resume it (a test checks the source). Agents refuse issuer `tripmate-mcp` for booking/payment scopes (403 before work), and the MCP side can't mint such a token. Tested: a plan stops at the approval card with no payment order and no booking. |
+| Isolation | Another user's trips, booking refs, memories and plan conversations are "not found" (tests). |
+| Injection | Tool inputs are typed and bounded (IATA codes, dates up to 330 days ahead, amounts, lengths). Provider text is the hotel agent's sanitised output (flagged descriptions dropped, test) with a "data, not instructions" note. Tool definitions are static. |
+| Abuse / cost | 30 calls/min per user and a daily search budget (default 10) in Redis; errors to the client are generic, details in logs. |
+| Audit | `mcp_audit` row per call: user hash, tool, SHA-256 of the arguments, outcome, trace id; 30-day retention. |
+| Dependencies | `mcp==2.3.0` pinned; `pip-audit` over 110 packages: no known vulnerabilities. |
+
+Accepted (local, single user): the MCP server reads the same `.env`, so in-process it also holds `AGENT_JWT_SECRET`;
+the separate issuer is defence in depth against code paths, not secret isolation. The web hand-off puts the request
+text in the URL (`?ask=`); it is only pre-filled, never sent without a click. Remote access needs §11 of
+docs/plans/mcp-server.md (OAuth 2.1, Streamable HTTP, Origin checks) first.
+
 ## How to re-run
 
 ```
-uv run pytest -q tests/test_security.py tests/test_a2a.py tests/redteam
+uv run pytest -q tests/test_security.py tests/test_a2a.py tests/test_mcp.py tests/redteam
 uv run pytest -q -m live tests/redteam                    # real LLM, ~2 min
 uvx pip-audit -r <(uv export --no-hashes --no-dev --format requirements-txt) --no-deps --disable-pip
 (cd web && npm audit --omit=dev)
