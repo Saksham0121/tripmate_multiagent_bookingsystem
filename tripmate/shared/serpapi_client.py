@@ -17,7 +17,6 @@ from tripmate.shared.config import get_settings
 
 log = logging.getLogger(__name__)
 URL = "https://serpapi.com/search.json"
-CACHE_TTL_S = 300
 PROVIDER_RPS = 1          # SerpApi calls per second across all processes
 MAX_WAIT_S = 2            # wait at most this long for a rate-limit slot, then fail fast
 COALESCE_WAIT_S = 15      # followers wait this long for the leader's result
@@ -44,7 +43,7 @@ async def _cache_get(key: str) -> dict | None:
         return None
 
 
-async def _cache_set(key: str, value: dict, ttl: int = CACHE_TTL_S) -> None:
+async def _cache_set(key: str, value: dict, ttl: int) -> None:
     try:
         await redis_client.get().set(key, json.dumps(value), ex=ttl)
     except Exception as e:  # noqa: BLE001 - cache must never fail a search
@@ -104,7 +103,7 @@ async def search(params: dict, what: str) -> dict:
         except SearchError as e:  # followers see the failure at once instead of waiting it out
             await _cache_set(key, {"error": str(e), "__transient__": True}, ttl=5)
             raise
-        await _cache_set(key, raw, ttl=CACHE_TTL_S if "error" not in raw else 60)
+        await _cache_set(key, raw, ttl=get_settings().serpapi_cache_ttl_s if "error" not in raw else 60)
     return _checked(raw, what)
 
 

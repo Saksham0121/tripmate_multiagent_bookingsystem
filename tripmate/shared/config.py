@@ -42,6 +42,8 @@ class Settings(BaseSettings):
 
     redis_prefix: str = "tm:"  # every Phase 4 Redis key (metrics, breakers, limits, scenarios); tests use "test:"
     admin_emails: str = ""  # comma-separated; may open the demo panel (P4.4)
+    # Same search within this many seconds = no SerpApi call (250 searches/month); approval re-checks the price anyway.
+    serpapi_cache_ttl_s: int = 1800
     hotel_address_lookup: bool = False  # off: costs 1 SerpApi search per hotel booking (owner request, 2026-12-07)
     provider_mode: Literal["real", "fixtures"] = "real"  # fixtures = load profile (P4.6), demo mode only
     user_runs_per_min: int = 10  # per user at /agent (P4.3)
