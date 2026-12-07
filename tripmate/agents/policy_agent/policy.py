@@ -23,6 +23,7 @@ POLICY_PATH = Path(__file__).resolve().parents[3] / "data/policies/tripmate_trav
 POLICY_ID = "tripmate-demo"
 TITLE = "Travel Policy"
 MAX_CHUNK_WORDS, OVERLAP_WORDS, TOP_K = 400, 50, 4
+CANDIDATES = 8  # per retriever (vector, keyword) before fusion
 KNOWN_AIRLINES = {"6E", "AI", "IX", "QP", "SG", "UK", "I5", "9I", "S5"}
 METRO = {"mumbai", "delhi", "bengaluru", "chennai", "hyderabad", "kolkata"}
 Cabin = Literal["economy", "premium_economy", "business", "first"]
@@ -194,6 +195,18 @@ def _quote_answer(ans: PolicyAnswer, chunks: list[Chunk]) -> PolicyAnswer:
     return PolicyAnswer(covered=True, answer=f"The policy says: \"{body[:400]}\"", section_ids=[cited.section_id])
 
 
+def fuse(rankings: list[list[Chunk]], k: int = 60) -> list[Chunk]:
+    """Reciprocal rank fusion: a chunk ranked high by either the vector or the keyword search comes first."""
+    score: dict[str, float] = {}
+    by_key: dict[str, Chunk] = {}
+    for ranking in rankings:
+        for rank, c in enumerate(ranking):
+            key = f"{c.section_id}|{c.content[:80]}"
+            by_key[key] = c
+            score[key] = score.get(key, 0.0) + 1 / (k + rank + 1)
+    return [by_key[key] for key in sorted(score, key=score.get, reverse=True)]
+
+
 async def answer_question(pool: AsyncConnectionPool, question: str, doc: str | None = None) -> tuple[str, list[str]]:
     doc = doc if doc is not None else POLICY_PATH.read_text()
     version = await _index(pool, doc)
@@ -201,8 +214,16 @@ async def answer_question(pool: AsyncConnectionPool, question: str, doc: str | N
     async with pool.connection() as conn:
         rows = await (await conn.execute(
             """SELECT section_id, section_path, content FROM policy_chunks WHERE policy_id=%s AND version=%s
-               ORDER BY embedding <=> %s::vector LIMIT %s""", (POLICY_ID, version, vector_literal(q), TOP_K))).fetchall()
-    chunks = [Chunk.model_validate(r) for r in rows]
+               ORDER BY embedding <=> %s::vector LIMIT %s""", (POLICY_ID, version, vector_literal(q), CANDIDATES))).fetchall()
+        # Keyword half of hybrid retrieval: any word of the question (OR), so "business class" finds §2.2 even when
+        # the embedding ranks it low.
+        words = await (await conn.execute(
+            """SELECT section_id, section_path, content FROM policy_chunks,
+                      replace(plainto_tsquery('english', %s)::text, '&', '|') AS q
+               WHERE policy_id=%s AND version=%s AND q <> '' AND to_tsvector('english', content) @@ q::tsquery
+               ORDER BY ts_rank_cd(to_tsvector('english', content), q::tsquery) DESC LIMIT %s""",
+            (question, POLICY_ID, version, CANDIDATES))).fetchall()
+    chunks = fuse([[Chunk.model_validate(r) for r in rows], [Chunk.model_validate(r) for r in words]])[:TOP_K]
     ans = await _answer(question, chunks)
     sources = [c.content for c in chunks]
     if ans.covered and not guards.numbers_supported(ans.answer, sources):  # a number the sections don't contain

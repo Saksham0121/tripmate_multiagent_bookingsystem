@@ -78,6 +78,31 @@ async def test_policy_answer_cites_retrieved_section(pool, monkeypatch):
 
 
 @pytest.mark.db
+async def test_keyword_half_finds_the_section_the_embedding_misses(pool, monkeypatch):
+    """Live bug: "business class for a 2-hour flight" retrieved hotel sections only, so the answer was "not covered"."""
+    async def flat(pool, texts):  # like the live bug: the question lands nearest the hotel sections, not §2.2
+        def v(t):  # cosine distance 0 for hotels, 1 for the rest, 2 (opposite) for the air-travel sections
+            first = 1.0 if "Hotels" in t or "flight?" in t else -1.0 if "Air travel" in t else 0.0
+            return [first, 0.0 if first else 1.0] + [0.0] * 766
+        return [v(t) for t in texts]
+    seen = []
+
+    async def fake_answer(question, chunks):
+        seen.extend(c.section_id for c in chunks)
+        return policy.PolicyAnswer(covered=True, answer="No, economy only.", section_ids=["2.2"])
+    monkeypatch.setattr(policy, "embed", flat)
+    monkeypatch.setattr(policy, "_answer", fake_answer)
+    doc = DOC + f"\n<!-- keyword test {uuid.uuid4()} -->\n"  # own version: indexed with the embedding above
+    _, cites = await policy.answer_question(pool, "Can I book business class for a 2-hour flight?", doc)
+    assert "2.2" in seen and cites == ["2.2"]
+
+
+def test_fusion_puts_a_chunk_both_retrievers_rank_high_first():
+    a, b, c = (policy.Chunk(section_id=s, section_path=s, content=s) for s in ("1.1", "2.2", "3.3"))
+    assert [x.section_id for x in policy.fuse([[a, b, c], [b, c]])] == ["2.2", "3.3", "1.1"]
+
+
+@pytest.mark.db
 async def test_policy_answer_when_not_covered(pool, monkeypatch):
     async def fake_answer(question, chunks):
         return policy.PolicyAnswer(covered=False, answer="", section_ids=[])
