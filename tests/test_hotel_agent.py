@@ -85,13 +85,23 @@ def test_rank_hotels_by_price_then_rating():
 
 async def test_search_error(monkeypatch):
     async def err(params):
-        return {"error": "Google Hotels hasn't returned any results"}
+        return {"error": "Invalid API key."}
     async def none(k):
         return None
     monkeypatch.setattr(client, "_fetch", err)
     monkeypatch.setattr(client, "_cache_get", none)
     with pytest.raises(sh.SearchError):
         await sh.search_hotels(ITEM)
+
+
+async def test_no_results_is_empty_not_an_error(monkeypatch):
+    async def empty(params):
+        return {"error": "Google Hotels hasn't returned any results for this query."}
+    async def none(k):
+        return None
+    monkeypatch.setattr(client, "_fetch", empty)
+    monkeypatch.setattr(client, "_cache_get", none)
+    assert await sh.search_hotels(ITEM) == []
 
 
 def test_unlocated_listing_not_called_near():

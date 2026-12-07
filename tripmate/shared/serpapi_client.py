@@ -111,6 +111,8 @@ async def search(params: dict, what: str) -> dict:
 def _checked(raw: dict, what: str) -> dict:
     if raw.get("__transient__"):
         raise SearchError(raw["error"])
+    if "hasn't returned any results" in raw.get("error", ""):
+        return {}  # an empty answer, not an outage: callers show "no results", not "search is down"
     if "error" in raw:
         raise SearchError(f"{what} search failed: {raw['error']}")
     return raw

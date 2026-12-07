@@ -176,3 +176,12 @@ async def test_empty_flight_result_is_retried_without_serpapi_cache(monkeypatch,
     assert await serpapi_client.search(params, "flight") == {"best_flights": [1]}
     assert await serpapi_client.search(params, "flight") == {"best_flights": [1]}  # cached under the original query
     assert calls == [None, "true"]
+
+
+async def test_flight_route_with_no_results_is_empty_not_search_down(monkeypatch, serpapi_breaker):
+    """A real 'no results' (even after the uncached retry) must reach the graph as no flights, not SearchError."""
+    async def fetch(params):
+        return {"error": serpapi_client.NO_RESULTS}
+    monkeypatch.setattr(serpapi_client, "_fetch", fetch)
+    monkeypatch.setattr(serpapi_client, "PROVIDER_RPS", 1000)
+    assert await serpapi_client.search({"engine": "google_flights", "q": f"empty-{uuid.uuid4()}"}, "flight") == {}
