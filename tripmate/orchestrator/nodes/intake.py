@@ -134,12 +134,19 @@ async def route(state: TripState, config) -> dict:
     trace_ctx: dict = {}
     inject_trace_headers(trace_ctx)  # resumed runs (approve, pay) join this request's trace (ARCHITECTURE §10.6)
     return {"trace": trace_ctx, "messages": notes, "pending_requests": pending, "forced_text": None, "preselect": preselect,
-            "owner_id": owner, "request": req.model_dump(mode="json"), "search_results": RESET, "ranked": {}, "errors": [],
+            "owner_id": owner, "last_booked": _last_booked(state), "request": req.model_dump(mode="json"), "search_results": RESET, "ranked": {}, "errors": [],
             "budget_report": {}, "relaxations_applied": [], "radius_km": {}, "retry_count": 0,
             "approval_error": None, "selected": {}, "approved_total": None, "booking_key": None,
             "booking_refs": {}, "payment": None, "payment_error": None, "failed_item": None,
             "compensation": None, "compensations_done": [], "swapped": {}, "target_booking": None, "cancel_refund": None, "context": {}, "policy_notes": [],
             "status": "routed"}
+
+
+def _last_booked(state: TripState) -> list[str]:
+    """Carried across turns until the next booking, so "which city is my hotel in?" can mean the one just booked."""
+    if state.get("status") in ("booked", "partially_booked"):
+        return list((state.get("booking_refs") or {}).values())
+    return list(state.get("last_booked") or [])
 
 
 def after_route(state: TripState) -> str:

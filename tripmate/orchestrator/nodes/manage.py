@@ -30,10 +30,41 @@ def _user(config) -> str:
     return config["configurable"].get("user_id", "demo-user")
 
 
+def city_of(b: BookingView) -> str | None:
+    """Hotel: the known city within NEAR_KM of it. Flight: its destination city."""
+    if b.kind == "flight":
+        dest = b.item.get("destination")
+        return geo.IATA_CITY[dest].title() if dest in geo.IATA_CITY else dest
+    lat, lon = b.item.get("lat"), b.item.get("lon")
+    return geo.city_near((lat, lon), NEAR_KM) if lat is not None and lon is not None else None
+
+
 def booking_line(b: BookingView) -> str:
     refund = f" · refunded {b.refund.display()}" if b.refund else ""
-    return (f"- **{b.booking_ref}** · {b.kind} · {b.title} · {b.starts_on:%a %d %b} · {b.price.display()} · "
+    city = city_of(b) if b.kind == "hotel" else None
+    where = f" · in {city}" if city else ""
+    return (f"- **{b.booking_ref}** · {b.kind} · {b.title}{where} · {b.starts_on:%a %d %b} · {b.price.display()} · "
             f"{b.status}{refund}")
+
+
+def wanted(b: BookingView, req: TripRequest) -> bool:
+    """Confirmed bookings (past or upcoming) that fit what the user said: kind, city, date."""
+    same_kind = [i for i in req.items if i.kind == b.kind]
+    return b.status == "CONFIRMED" and bool(same_kind) and any(_item_matches(b, i, False) for i in same_kind)
+
+
+def _answer(rows: list[BookingView], kinds: set[str]) -> str:
+    if len(rows) == 1 and rows[0].kind == "hotel":
+        b = rows[0]
+        where = f"is in **{city_of(b)}**" if city_of(b) else "has no known city"
+        return f"Your hotel **{b.title}** {where} (check-in {b.starts_on:%a %d %b}, {b.booking_ref}).\n\n" + booking_line(b)
+    if kinds == {"hotel"}:
+        by_city: dict[str, list[BookingView]] = {}
+        for b in rows:
+            by_city.setdefault(city_of(b) or "Other", []).append(b)
+        return "Your hotel bookings by city:\n\n" + "\n\n".join(
+            f"**{c}**\n" + "\n".join(map(booking_line, bs)) for c, bs in by_city.items())
+    return "Your bookings:\n\n" + "\n".join(map(booking_line, rows))
 
 
 async def _bookings(agents, config) -> list[BookingView]:
@@ -50,10 +81,21 @@ def make_trips(agents):
             if b is None:
                 return done(state, f"I couldn't find booking {ref} in your trips.", "not_found")
             return done(state, "Your booking:\n\n" + booking_line(b), "trips_shown")
-        rows = await _bookings(agents, config)
+        rows, req = await _bookings(agents, config), request_of(state)
         if not rows:
             return done(state, "You have no bookings yet.", "trips_shown")
-        return done(state, "Your bookings:\n\n" + "\n".join(map(booking_line, rows)), "trips_shown")
+        if not req.items:
+            return done(state, "Your bookings:\n\n" + "\n".join(map(booking_line, rows)), "trips_shown")
+        # "my Delhi hotel", "my flights": code filters the user's own bookings by what the router read
+        rows = [b for b in rows if wanted(b, req)]
+        kinds = {i.kind for i in req.items}
+        if not rows:
+            what = " or ".join(sorted(kinds))
+            return done(state, f"I couldn't find a confirmed {what} booking matching that.", "trips_shown")
+        recent = [b for b in rows if b.booking_ref in (state.get("last_booked") or [])]
+        if req.request_type == "booking_status" and recent:  # "my hotel" right after booking one = that one
+            rows = recent
+        return done(state, _answer(rows, kinds), "trips_shown")
     return trips
 
 

@@ -17,6 +17,14 @@ CITY_TO_IATA = {
     "kochi": "COK", "cochin": "COK", "jaipur": "JAI", "lucknow": "LKO", "thiruvananthapuram": "TRV",
 }
 
+IATA_CITY = {v: k for k, v in reversed(CITY_TO_IATA.items())}  # first spelling wins ("delhi", not "new delhi")
+
+
+def city_near(point: tuple[float, float], max_km: float) -> str | None:
+    """Display name of the known city whose airport is nearest to `point`, if within max_km: (28.6, 77.2) -> "Delhi"."""
+    code, km = min(((c, haversine_km(point, ll)) for c, ll in AIRPORTS.items()), key=lambda x: x[1])
+    return IATA_CITY[code].title() if km <= max_km else None
+
 
 def resolve_near(text: str | None) -> tuple[float, float] | None:
     """Coordinates for "DEL airport" / "near Delhi airport"; None for anything that isn't an airport."""
@@ -37,7 +45,7 @@ def resolve_near(text: str | None) -> tuple[float, float] | None:
 def city_of(text: str | None) -> str:
     """Normalised city for memory metadata: "DEL airport" -> "delhi", "Calangute, Goa" -> "goa"."""
     text = text or ""
-    iata_city = {v: k for k, v in reversed(CITY_TO_IATA.items())}  # first spelling wins ("delhi", not "new delhi")
+    iata_city = IATA_CITY
     for token in re.findall(r"\b[A-Z]{3}\b", text):
         if token in iata_city:
             return iata_city[token]

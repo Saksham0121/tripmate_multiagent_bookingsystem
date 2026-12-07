@@ -38,6 +38,7 @@ class TripState(TypedDict, total=False):
     payment: dict | None                # {order_id, payment_id} once captured
     payment_error: str | None
     booking_refs: dict[str, str]        # item_id -> DEMO- reference
+    last_booked: list[str]              # refs booked most recently in this conversation ("my hotel" = that one)
     failed_item: dict | None            # {item_id, reason, alternative?, timed_out?} when a provider rejected a booking
     compensation: Literal["keep_booked", "cancel_all"] | None
     swapped: dict[str, dict]            # item_id -> {offer_id, refund}: replacement booked after a failure (one per item)

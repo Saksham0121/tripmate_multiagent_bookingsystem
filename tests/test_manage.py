@@ -19,8 +19,9 @@ from tripmate.agents.flight_agent import serpapi
 from tripmate.agents.preference_agent import memory
 from tripmate.agents.price_agent.pricing import offer_price
 from tripmate.orchestrator import router
+from tripmate.orchestrator.agents import directory
 from tripmate.orchestrator.graph import build_graph
-from tripmate.orchestrator.nodes import manage
+from tripmate.orchestrator.nodes import intake, manage
 from tripmate.shared.schemas import FlightItem, HotelItem, Money, TripRequest
 
 pytestmark = pytest.mark.db
@@ -109,6 +110,48 @@ async def test_status_of_someone_elses_ref_is_not_found(setup):
     other, _ = await paid_booking(setup["pool"], f"u-{uuid.uuid4()}", HOTEL)
     out = await setup["say"](TripRequest(request_type="booking_status", booking_ref=other))
     assert out["status"] == "not_found" and other in text(out)
+
+
+MY_HOTEL = TripRequest(request_type="booking_status", items=[HotelItem(item_id="stay1", nights=0)])
+MUMBAI_HOTEL = HOTEL2.model_copy(update={"name": "Sea View Inn", "lat": 19.11, "lon": 72.87})
+
+
+async def test_which_city_is_my_hotel_in_groups_my_confirmed_hotels_by_city(setup):
+    pool, me = setup["pool"], setup["user"]
+    delhi, _ = await paid_booking(pool, me, HOTEL)
+    mumbai, _ = await paid_booking(pool, me, MUMBAI_HOTEL)
+    flight, _ = await paid_booking(pool, me, FLIGHT)      # a flight is not "my hotel"
+    other, _ = await paid_booking(pool, f"u-{uuid.uuid4()}", HOTEL2)
+    out = text(await setup["say"](MY_HOTEL, "in which city is my hotel booked in?"))
+    assert "**Delhi**" in out and "**Mumbai**" in out
+    assert out.index("**Delhi**") < out.index(delhi) and out.index("**Mumbai**") < out.index(mumbai)
+    assert flight not in out and other not in out
+    only_delhi = TripRequest(request_type="list_trips", items=[HotelItem(item_id="stay1", near="Delhi", nights=0)])
+    out = text(await setup["say"](only_delhi, "show my hotels in Delhi"))
+    assert delhi in out and mumbai not in out
+
+
+async def test_my_hotel_means_the_one_just_booked_in_this_conversation(setup):
+    pool, me = setup["pool"], setup["user"]
+    await paid_booking(pool, me, HOTEL)
+    mumbai, _ = await paid_booking(pool, me, MUMBAI_HOTEL)
+    trips = manage.make_trips(directory(pool))
+    state = {"messages": [HumanMessage("in which city is my hotel booked in?")], "last_booked": [mumbai],
+             "request": MY_HOTEL.model_dump(mode="json")}
+    out = (await trips(state, {"configurable": {"user_id": me}}))["messages"][-1].content
+    assert out.startswith(f"Your hotel **{MUMBAI_HOTEL.name}** is in **Mumbai**") and "Delhi" not in out
+
+
+async def test_my_hotel_with_no_hotel_booked_says_so(setup):
+    await paid_booking(setup["pool"], setup["user"], FLIGHT)
+    out = text(await setup["say"](MY_HOTEL, "which city is my hotel in?"))
+    assert "couldn't find a confirmed hotel booking" in out
+
+
+def test_last_booked_carries_until_the_next_booking():
+    assert intake._last_booked({"status": "booked", "booking_refs": {"stay1": "DEMO-AAAAAA"}}) == ["DEMO-AAAAAA"]
+    assert intake._last_booked({"status": "trips_shown", "last_booked": ["DEMO-AAAAAA"]}) == ["DEMO-AAAAAA"]
+    assert intake._last_booked({"status": "results_shown"}) == []
 
 
 # --- cancel ---

@@ -101,8 +101,11 @@ Rules:
 - passengers: 1 unless stated.
 - NEVER guess a missing origin, destination, date, place or number of nights: use null.
 - booking_ref: a DEMO-XXXXXX reference if the user gives one, else null.
-- cancel_booking / modify_booking / booking_status: describe the booking the user means with what they said, e.g.
-  "my Delhi hotel" -> hotels [{{near: "Delhi"}}], "my flight to Delhi" -> flights [{{destination_iata: "DEL"}}].
+- Questions about existing bookings ("which city is my hotel in?", "when is my flight?", "show my Delhi bookings")
+  are booking_status for one booking ("my hotel") or list_trips for several ("my hotels", "all my trips").
+- cancel_booking / modify_booking / booking_status / list_trips: describe the booking the user means with what they said, e.g.
+  "my Delhi hotel" -> hotels [{{near: "Delhi"}}], "my flight to Delhi" -> flights [{{destination_iata: "DEL"}}],
+  "my hotel" -> hotels [{{}}] (every field null), "all my trips" -> no hotels or flights.
   For modify_booking put the NEW date in flights[0].depart_date. Leave everything else null.
 - Put the user's question in `question` for policy_question / out_of_scope, else null.
 - hotels[].like_trip: when the user wants a hotel "like my X trip/stay", the short reference, e.g. "Goa trip".
