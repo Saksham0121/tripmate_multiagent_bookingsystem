@@ -94,6 +94,7 @@ For now TripMate runs in **demo mode** (`TRIPMATE_MODE=demo`). Every step of eve
 | 4 | **Communication** | LangGraph state (in-graph) + **A2A over HTTP/SSE** (agent ↔ agent) + **AG-UI over SSE** (agent ↔ UI) + **Redis Streams** (async events) + **Resend** email | Kafka, Redis Pub/Sub, WebSockets, Telegram | Right tool per hop: see COMPONENTS §4 |
 | 5 | **Third-party APIs** | **SerpApi Google Flights + Google Hotels** (real search data, 250 free searches/month shared), **Razorpay test mode** (INR/UPI payments), **Frankfurter v2** (FX, no key); booking via **TripMate Sandbox Provider** in demo mode, **Duffel** (test now, live later) as the real booking API | Amadeus Self-Service (**shut down 17 Jul 2026**), Skyscanner (partner-only), Stripe (India onboarding restricted) | Free, self-serve; real search data + real payment flow + safe simulated booking (§1A) |
 | 6 | **A2A** | **A2A protocol v1.0**, official `a2a-sdk` (Python) | Custom REST, MCP-for-everything | Open standard (Linux Foundation), framework-neutral, discovery + task lifecycle + auth |
+| + | **MCP server** (Phase 5) | Official `mcp` Python SDK, **stdio**, single local user | Streamable HTTP + OAuth (later, if other users need it) | Lets the owner's MCP clients (Claude Desktop/Code) use TripMate's agents as tools; see §13 |
 | + | **Web UI** | **Next.js (React) + CopilotKit + Tailwind/shadcn-ui**, speaking **AG-UI** to the backend | Streamlit, Chainlit, assistant-ui, custom WebSockets | See §3 |
 | + | Auth (users) | **Better Auth** (email + password; Google later) | Auth.js (now maintained by the Better Auth team, which points new projects to Better Auth; v5 still beta), Clerk (paid beyond free tier) | Free, open source, stores users in our Postgres, gives us `user_id` for memory and bookings |
 | + | API layer | FastAPI | Flask, Django | Async, Pydantic-native, SSE streaming |
@@ -548,3 +549,25 @@ Part 4 (Coding Task) in `TripMate_Interview_Question.md` has no body; the file s
 - LLM free tiers: [Gemini free tier (Nov 2026)](https://infro.io/blog/gemini-api-rate-limits-and-free-tier-by-model-read-26-nov-2026), [Groq rate limits](https://console.groq.com/docs/rate-limits), [Groq changelog](https://console.groq.com/docs/changelog)
 - UI: [AG-UI protocol](https://github.com/ag-ui-protocol/ag-ui), [AG-UI docs](https://docs.ag-ui.com/introduction.md), [CopilotKit: AG-UI bridging agents to any front end](https://www.copilotkit.ai/blog/ag-ui-protocol-bridging-agents-to-any-front-end), [DataCamp AG-UI tutorial](https://www.datacamp.com/tutorial/ag-ui)
 - Observability: [Langfuse vs LangSmith](https://langfuse.com/faq/all/langsmith-alternative)
+
+---
+
+## 13. MCP server (Phase 5, v2)
+
+A second front door for **one local user**: an MCP client (Claude Desktop / Claude Code) starts
+`python -m tripmate.mcp_server` and talks to it over stdio. Plan: [docs/plans/mcp-server.md](docs/plans/mcp-server.md).
+
+```
+MCP client ──stdio──► MCP server (user = MCP_USER_ID) ──A2A, iss=tripmate-mcp, read/memory scopes──► agents
+                              └── LangGraph graph (same checkpointer), run until the first pause, never resumed
+                                  → "continue in TripMate" link: the web app re-runs the request; approve + pay there
+```
+
+- **No money moves through MCP.** The server never resumes an `interrupt()`, so it can't reach reprice, payment,
+  booking, cancel or refund. Agents back this up: tokens from issuer `tripmate-mcp` are refused (403) for any scope
+  outside `flights.search, hotels.search, policy.read, prices.quote, bookings.read, memory.read, memory.write,
+  notifications.read`.
+- **Identity** is `MCP_USER_ID` from `.env`, checked against the Better Auth `user` table at startup; never a tool
+  argument.
+- Provider text in results is the same sanitised data the web gets, under a note that it is data, not instructions.
+- Per-user rate limit, daily search budget, an `mcp_audit` row per call (arguments hashed), `mcp.<tool>` trace spans.

@@ -373,6 +373,8 @@ Mapping to LangGraph: the A2A `taskId` is stored in `TripState`, so if the orche
 
 Rule of thumb: **MCP for tools (vertical: agent → its capabilities), A2A for delegation (horizontal: agent → agent).** They complement each other. In v1 of TripMate, tools are plain Python functions inside each agent (no need for MCP until a tool is shared across teams or LLM clients); A2A is used between agents because that's where the team and framework boundary is.
 
+*As built (Phase 5):* TripMate itself is now an **MCP server** for the owner's MCP clients (Claude Desktop / Claude Code, stdio). That is the "shared with LLM clients" case: MCP faces the outside LLM app, A2A stays between our agents. The MCP server signs its own agent tokens (`iss=tripmate-mcp`) and agents allow that issuer only read and memory scopes, so the external LLM can search and plan but never book, pay, cancel or refund. See ARCHITECTURE §13.
+
 ### Q: How do agents authenticate to each other?
 - **Declared in the Agent Card** (`securitySchemes`): A2A reuses standard HTTP auth (OAuth 2.0, OpenID Connect, API keys, mTLS), not a custom scheme. Credentials go in HTTP headers, never in A2A message payloads.
 - **Our choice**:

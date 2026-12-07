@@ -1,4 +1,4 @@
-# TripMate: Development Plan (4 Phases)
+# TripMate: Development Plan (5 Phases)
 
 **Goal:** Build TripMate, a multi-agent travel assistant with a web UI. It handles many kinds of flight/hotel queries, books end to end in **demo mode** (real search data, Razorpay test payments, simulated bookings), and covers every requirement in `TripMate_Interview_Question.md`.
 
@@ -23,6 +23,7 @@
 | 2 | Full booking engine | Hotels, packages, round trips, Razorpay test payments, change/cancel/refund, My Trips, notifications | Third-party APIs (Razorpay, FX), Communication |
 | 3 | Memory, policy and A2A | Preferences and travel policy via pgvector; every agent behind A2A; Hotel Agent on another framework | Vector DB, A2A |
 | 4 | Hardening and interview demo | Security, observability across agents, scale, scenario switches, demo script | (all six, production-ready) |
+| 5 | MCP server (v2) | Use TripMate from Claude Desktop / Claude Code: search, trips, preferences, plan a trip; approve and pay stay in the web app | MCP (on top of all six) |
 
 ---
 
@@ -137,6 +138,21 @@
 - [ ] Load test report committed with bottlenecks and mitigations.
 - [ ] Fresh clone → running demo by following the README.
 
+## Phase 5: MCP server (v2)
+
+Owner request (2026-12-07): expose TripMate as an MCP server for the owner's own MCP clients on this laptop.
+Detailed plan: [docs/plans/mcp-server.md](docs/plans/mcp-server.md).
+
+- **P5.0** Design docs (ARCHITECTURE, COMPONENTS §6, this plan, PROGRESS decisions)
+- **P5.1** `tripmate/mcp_server` skeleton over stdio, startup checks (safe mode, `MCP_USER_ID`, separate MCP agent secret)
+- **P5.2** Second agent-token issuer `tripmate-mcp` with a scope allow-list (never bookings/payments)
+- **P5.4–P5.5** Read tools and preference tools
+- **P5.6** Per-user rate limit, daily search budget, `mcp_audit`, tracing
+- **P5.7** `plan_trip` / `continue_trip` / `request_cancellation`: run the graph until it pauses, never resume; hand off to the web app
+- **P5.8–P5.10** Injection tests, security addendum, README
+
+**Exit criteria:** see docs/plans/mcp-server.md §8.
+
 ---
 
 ## Dependencies between phases
@@ -158,3 +174,4 @@ Inside a phase, independent tasks (e.g. P2.2 Hotel Agent and P2.5 Razorpay) can 
 | 2 | + Razorpay **test** keys, Resend (no OAuth app needed: email + password sign-in) |
 | 3 | (none new; embeddings use the Gemini key) |
 | 4 | (none new) |
+| 5 | (none new; `MCP_AGENT_JWT_SECRET` is generated locally) |
