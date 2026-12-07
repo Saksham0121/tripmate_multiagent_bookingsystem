@@ -161,6 +161,23 @@ async def test_own_trips_only(mcp, pool):
     assert "No booking" in error_text(await mcp.call_tool("request_cancellation", {"booking_ref": ref}))
 
 
+
+async def test_list_trips_filters_by_kind_city_and_status_and_names_the_city(mcp, pool):
+    flight, _ = await paid_booking(pool, mcp.user, serpapi.parse_flights(FLIGHTS, LEG)[0])   # BOM→DEL
+    delhi, _ = await paid_booking(pool, mcp.user, HOTELS[0])                                  # near DEL airport
+    mumbai, _ = await paid_booking(pool, mcp.user, HOTELS[1].model_copy(update={"lat": 19.11, "lon": 72.87}))
+    async with pool.connection() as c:
+        await c.execute("UPDATE bookings SET status = 'CANCELLED' WHERE booking_ref = %s", (delhi,))
+
+    def refs(out):
+        return {b["booking_ref"]: b["city"] for b in out["bookings"]}
+    assert refs(data(await mcp.call_tool("list_trips", {}))) == {flight: "Delhi", delhi: "Delhi", mumbai: "Mumbai"}
+    hotels = data(await mcp.call_tool("list_trips", {"kind": "hotel", "confirmed_only": True}))
+    assert refs(hotels) == {mumbai: "Mumbai"}
+    assert refs(data(await mcp.call_tool("list_trips", {"city": "Bombay"}))) == {mumbai: "Mumbai"}
+    assert refs(data(await mcp.call_tool("list_trips", {"city": "delhi", "kind": "flight"}))) == {flight: "Delhi"}
+    assert data(await mcp.call_tool("get_trip", {"booking_ref": mumbai}))["booking"]["city"] == "Mumbai"
+
 # --- P5.5 memory tools ---
 
 async def test_save_list_and_forget_own_memories_only(mcp, pool):

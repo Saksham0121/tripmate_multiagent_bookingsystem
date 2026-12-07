@@ -23,12 +23,21 @@ from pydantic import Field
 
 from tripmate.orchestrator.agents import directory
 from tripmate.orchestrator.graph import build_graph
+from tripmate.orchestrator.nodes.manage import city_of
 from tripmate.shared import agent_auth, geo, resilience
 from tripmate.shared.a2a_client import InputRequired
 from tripmate.shared.config import Settings, UnsafeConfigError, assert_safe_mode, get_settings
 from tripmate.shared.db import open_pool
 from tripmate.shared.logs import bind, unbind, user_hash
-from tripmate.shared.schemas import FlightItem, HotelItem, Money, Preference, PreferenceHints, TimeWindow
+from tripmate.shared.schemas import (
+    BookingView,
+    FlightItem,
+    HotelItem,
+    Money,
+    Preference,
+    PreferenceHints,
+    TimeWindow,
+)
 from tripmate.shared.tracing import agent_span, inject_trace_headers
 
 log = logging.getLogger(__name__)
@@ -216,17 +225,33 @@ async def ask_policy(question: Annotated[str, Field(min_length=3, max_length=500
     return await guarded("ask_policy", {"question": question}, work)
 
 
-async def list_trips() -> dict[str, Any]:
-    """Your TripMate bookings (DEMO- references), newest first."""
+def with_city(b: dict) -> dict:
+    """The booking plus `city`: a hotel's nearest known city (within 50 km), a flight's destination city."""
+    return {**b, "city": city_of(BookingView.model_validate(b))}
+
+
+async def list_trips(
+    kind: Literal["flight", "hotel"] | None = None,
+    city: Annotated[str | None, Field(min_length=2, max_length=40, description="e.g. 'Delhi'; a flight matches "
+                                                                              "its destination city")] = None,
+    confirmed_only: bool = False,
+) -> dict[str, Any]:
+    """Your TripMate bookings (DEMO- references), newest first, each with its `city`. Filter by kind, city and
+    status to answer questions like "in which city is my hotel booked?" (kind=hotel, confirmed_only=true)."""
+    want = geo.city_of(city) if city else None  # "Bombay" -> "mumbai"
+
     async def work():
-        return {"bookings": (await call("list_bookings"))["bookings"]}
-    return await guarded("list_trips", {}, work)
+        rows = [with_city(b) for b in (await call("list_bookings"))["bookings"]]
+        return {"bookings": [b for b in rows if (not kind or b["kind"] == kind)
+                             and (not confirmed_only or b["status"] == "CONFIRMED")
+                             and (not want or (b["city"] or "").lower() == want)]}
+    return await guarded("list_trips", {"kind": kind, "city": city, "confirmed_only": confirmed_only}, work)
 
 
 async def get_trip(booking_ref: Annotated[str, Field(pattern=r"^[A-Za-z]{4}-[A-Za-z0-9]{4,12}$")]) -> dict[str, Any]:
-    """One of your bookings by reference, e.g. DEMO-AB12CD."""
+    """One of your bookings by reference, e.g. DEMO-AB12CD, with its `city`."""
     async def work():
-        return {"booking": await own_booking(booking_ref)}
+        return {"booking": with_city(await own_booking(booking_ref))}
     return await guarded("get_trip", {"booking_ref": booking_ref}, work)
 
 
