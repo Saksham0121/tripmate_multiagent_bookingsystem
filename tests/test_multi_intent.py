@@ -114,3 +114,18 @@ async def test_follow_up_sees_the_previous_request(chat):
     assert "<previous_request>" in chat["seen"][-1] and '"BOM"' in chat["seen"][-1]
     assert all(o["airline_iata"] == "AI" for o in out["ranked"]["leg1"])
     assert out["request"]["items"][0]["depart_date"] == "2026-12-15"
+
+
+@pytest.mark.parametrize("text, pick, booked", [
+    ("only Air India, in the morning", None, False),  # a refinement: still just showing options
+    ("book the Air India one", None, True),
+    ("the second one", 2, True),                     # picking an option means booking it
+])
+async def test_refining_a_search_stays_a_search_unless_asked_to_book(chat, text, pick, booked):
+    chat["routes"]["show flights"] = TripRequest(request_type="search_flights", items=[LEG])
+    await chat["say"]("show flights")
+    # The router (an LLM) may wrongly call any follow-up a booking; code decides.
+    chat["routes"][text] = TripRequest(request_type="book_flight", items=[LEG], pick_option=pick)
+    out = await chat["say"](text)
+    assert ("__interrupt__" in out) is booked
+    assert out["request"]["request_type"] == ("book_flight" if booked else "search_flights")

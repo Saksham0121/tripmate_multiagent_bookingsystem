@@ -1,6 +1,7 @@
 """Router, clarifying questions and polite refusals."""
 
 import json
+import re
 from datetime import date
 
 from langchain_core.messages import AIMessage, HumanMessage
@@ -54,6 +55,26 @@ def _item_key(i: dict) -> tuple:
     return ("hotel", (i.get("near") or "").lower(), str(i.get("check_in")), i.get("nights"))
 
 
+BOOK_WORDS = re.compile(r"\b(book|reserve|buy|purchase|confirm|pay|go ahead|proceed)", re.IGNORECASE)
+
+
+def _keep_search(req, state: TripState):
+    """Code, not the LLM, keeps "only Air India" after a search a search: a booking needs the user to ask for one."""
+    prev = (state.get("request") or {}).get("request_type")
+    if prev not in ("search_flights", "search_hotels") or req.request_type not in BOOKING or req.pick_option:
+        return req
+    said = " ".join(m.content for m in state["messages"][state.get("turn_start", 0):]
+                    if isinstance(m, HumanMessage) and isinstance(m.content, str))
+    if BOOK_WORDS.search(said):
+        return req
+    kinds = {i.kind for i in req.items}
+    if kinds == {"flight"}:
+        req.request_type = "search_flights"
+    elif kinds == {"hotel"}:
+        req.request_type = "search_hotels"
+    return req  # a flight + hotel package has no search-only type: left as the router said
+
+
 def _drop_booked(req, state: TripState):
     """Code, not the LLM, makes sure a follow-up ("also book a hotel") never offers an item that is already booked."""
     booked = {_item_key(i) for i in (state.get("request") or {}).get("items", []) if i["item_id"] in _booked_ids(state)}
@@ -92,7 +113,7 @@ async def route(state: TripState, config) -> dict:
         req = await router.route(f"Message 1: {forced}", date.today())
     else:
         text = _previous(state) + _transcript(state["messages"][state.get("turn_start", 0):])
-        req = _drop_booked(await router.route(text, date.today()), state)
+        req = _keep_search(_drop_booked(await router.route(text, date.today()), state), state)
         pending = []  # a new message replaces anything left over from an earlier one
         if len(req.sub_requests) > 1:
             subs = req.sub_requests
