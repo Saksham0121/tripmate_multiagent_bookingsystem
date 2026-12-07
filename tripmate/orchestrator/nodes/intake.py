@@ -16,7 +16,7 @@ BOOKING = {"book_flight", "book_round_trip", "book_multi_city", "book_hotel", "b
 READ_TRIPS = {"booking_status", "list_trips"}
 MANAGE = {"cancel_booking", "modify_booking"}
 SUPPORTED = SEARCH_ONLY | BOOKING | READ_TRIPS | MANAGE | {"update_preferences", "policy_question"}
-FIELD_NAMES = {"origin": "where you're flying from", "destination": "where you're flying to",
+FIELD_NAMES = {"origin": "which city you're flying from", "destination": "which city you're flying to",
                "depart_date": "the travel date", "near": "where you'd like to stay",
                "check_in": "the check-in date", "nights": "how many nights"}
 
@@ -40,6 +40,18 @@ def _previous(state: TripState) -> str:
     return out
 
 
+def _transcript(messages: list) -> str:
+    """This request's messages, with TripMate's questions, so a reply like "Ahmedabad" fills the field that was asked."""
+    lines, n = [], 0
+    for m in messages:
+        if isinstance(m, HumanMessage):
+            n += 1
+            lines.append(f"Message {n}: {m.content}")
+        elif isinstance(m, AIMessage) and isinstance(m.content, str) and m.content:
+            lines.append(f"TripMate asked: {escape_for_prompt(m.content)}")  # may quote provider text: escaped
+    return "\n".join(lines)
+
+
 def _shown(state: TripState) -> list[dict]:
     prev, ranked = state.get("request") or {}, state.get("ranked") or {}
     first = (prev.get("items") or [{}])[0].get("item_id")
@@ -51,8 +63,7 @@ async def route(state: TripState, config) -> dict:
     if forced:
         req = await router.route(f"Message 1: {forced}", date.today())
     else:
-        human = [m.content for m in state["messages"][state.get("turn_start", 0):] if isinstance(m, HumanMessage)]
-        text = _previous(state) + "\n".join(f"Message {i}: {t}" for i, t in enumerate(human, 1))
+        text = _previous(state) + _transcript(state["messages"][state.get("turn_start", 0):])
         req = await router.route(text, date.today())
         pending = []  # a new message replaces anything left over from an earlier one
         if len(req.sub_requests) > 1:

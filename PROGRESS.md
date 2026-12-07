@@ -5,13 +5,13 @@
 
 **Current phase:** Phase 4 🔨 in progress ([docs/plans/phase-4.md](docs/plans/phase-4.md)): P4.1–P4.8 done, P4.9 docs written (rehearsal + full Docker/web fresh-clone check left), P4.10 blocked
 **Mode:** demo (no real bookings, no real money)
-**Last updated:** 2026-12-02 (session 13)
+**Last updated:** 2026-12-07 (session 14)
 
 ---
 
 ## Resume here (read first in a new session)
 
-**Where we are:** Phases 1–3 done and on `main` (`7c84cbf`). Phase 4 on branch `phase-4` (not pushed): P4.1–P4.8 done and committed; P4.9 docs committed (README, RUNBOOK, DEMO_SCRIPT, SECURITY_REVIEW, LOAD_TEST, TEST_RESULTS). **Left:** rebuild the Docker stack with Phase 4 code (the running compose stack, started by another session, still has Phase 3 code — ask before stopping it), then a timed rehearsal of docs/DEMO_SCRIPT.md in the browser (exit criterion 1) and the web part of the fresh-clone check (exit criterion 5); P4.10 needs the Part 4 text. Saved results: `docs/test-results/` (summary in docs/TEST_RESULTS.md).
+**Where we are:** Phases 1–3 done and on `main` (`7c84cbf`). Phase 4 on branch `phase-4` (not pushed): P4.1–P4.8 done and committed; P4.9 docs committed (README, RUNBOOK, DEMO_SCRIPT, SECURITY_REVIEW, LOAD_TEST, TEST_RESULTS). **Left:** a timed rehearsal of docs/DEMO_SCRIPT.md in the browser (exit criterion 1) and the web part of the fresh-clone check (exit criterion 5); P4.10 needs the Part 4 text. Saved results: `docs/test-results/` (summary in docs/TEST_RESULTS.md).
 
 **Owner inputs still needed:** the Part 4 text of the interview question (P4.10). Optional: Razorpay test keys; rotate keys pasted in chat earlier.
 
@@ -210,6 +210,11 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 ---
 
 ## Session log
+
+### 2026-12-07 (session 14)
+**Done:** rebuilt and started the Docker stack with Phase 4 code. **Verified:** containers healthy, `auth:migrate` up to date, API `/health` ok (demo mode), web `/login` 200. No code changes, no tests run. **Next:** DEMO_SCRIPT rehearsal.
+**API check:** all provider keys, API routes, agents and web proxy routes passed; policy chat and hotel search work end to end. **Fix:** `serpapi_client.search` retries an empty Google Flights result once with `no_cache=true` (new test; 352 offline tests pass, ruff clean; stack rebuilt). Live: the retry recovered flights on 1 of 2 tries, so SerpApi can still return empty twice in a row (watch this before a demo). Fix not committed.
+**Router follow-ups:** clarifying answers were misread ("gujrat, 3 night" became the hotel place, "ahemdabad" a second hotel) because the router never saw the question asked. Now `intake._transcript` passes TripMate's questions as escaped `TripMate asked:` lines; the prompt handles misspelt cities, treats states as not-a-city, puts package hotels in the destination city, and lists every airport from `geo.CITY_TO_IATA`; origin/destination questions say "which city". Graph test extended; 352 offline tests pass; live replay of the screenshot conversation (twice) ends with AMD→DEL + Delhi hotel 3 nights. Not committed.
 
 ### 2026-12-02: Session 13 (Phase 4: P4.1–P4.9)
 **Done:** P4.1 red-team suite `tests/redteam/` (corpus.json: hotel descriptions/names, user messages incl. Hinglish, forged approvals, preferences, policy edits, A2A payloads; LLM faked as fully fooled) — found and fixed: chat-template role tokens not flagged, zero/negative budgets accepted, non-dict approval selections crashed the node. P4.2 reply check on every conversation-suite run (flight numbers, DEMO refs, ₹ amounts must come from state). P4.8 sweeper (`orchestrator/sweeper.py`, `payments.thread_id`) + `scripts/crash_drill.py` (real process kills). P4.7 security review: PyJWT 2.15.0, API docs off, signed webhook freshness, web security headers, route-guard matrix test. P4.6 `PROVIDER_MODE=fixtures` load profile + `scripts/load_test.py`; profile found ag_ui_langgraph rebuilding the graph schema per run (~38% CPU) → cached. P4.9 README/RUNBOOK/DEMO_SCRIPT. Fresh-clone check found the SerpApi cache key wasn't namespaced (test errors leaked into the shared cache) → fixed.

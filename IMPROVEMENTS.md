@@ -1,0 +1,9 @@
+# TripMate: improvements and fixes
+
+A running summary of the work done on TripMate, newest first. One bullet per change: what was wrong or missing, what changed, and how it was checked.
+
+## 2026-12-07
+
+- **Health check of every API and service.** Started the full Docker stack (11 containers) and checked every external key (Groq ×2, Gemini chat + embeddings, SerpApi, Resend, Langfuse, exchange rates), every backend route (including rejection of bad or missing credentials), all 7 agents and the web sign-in. Everything passed except flight search (next bullet).
+- **Flight search returned "no results" for routes that have flights.** SerpApi kept serving a stale, empty Google Flights answer from its own cache. TripMate now retries such an empty answer once with SerpApi's cache turned off. New automated test; a live Mumbai → Delhi search now shows flights. Limit: SerpApi sometimes returns empty twice in a row, so a rare failure can still happen.
+- **The chat misread answers to its own questions.** Asked "where are you flying from?", the reply "gujrat, 3 night" was taken as the hotel location and "ahemdabad" became a second hotel. TripMate's questions are now passed along with the user's replies, so each answer fills the field that was asked. It also understands misspelt cities ("ahemdabad", "banglore", "dilli"), asks for a city when given a state, puts a package's hotel in the destination city, and knows all 14 supported cities. Checked with an updated automated test and a live replay of the original conversation.

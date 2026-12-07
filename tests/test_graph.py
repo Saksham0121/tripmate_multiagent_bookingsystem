@@ -184,6 +184,8 @@ async def test_missing_date_asks_and_keeps_context(fakes):
     out = await start(g, c, "15 December")
     assert "Mumbai to Delhi" in fakes["route"][-1] and "15 December" in fakes["route"][-1]
     assert "__interrupt__" in out
+    # The router sees what was asked, so "15 December" is read as the answer to that question.
+    assert "TripMate asked: Could you tell me the travel date?" in fakes["route"][-1]
 
 
 async def test_search_failure_is_graceful(fakes, monkeypatch):
