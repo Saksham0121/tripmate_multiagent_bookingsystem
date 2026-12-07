@@ -1,11 +1,9 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { authClient } from "@/lib/auth-client";
 
 export default function LoginPage() {
-  const router = useRouter();
   const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -24,8 +22,10 @@ export default function LoginPage() {
       setBusy(false);
       return;
     }
-    router.replace("/");
-    router.refresh();
+    // Always back to "/" (no redirect parameter, so no open redirect); only a request from Claude rides along.
+    const ask = new URLSearchParams(window.location.search).get("ask")?.slice(0, 500);
+    // Full navigation: router.replace + refresh raced (refresh re-fetched /login and cancelled the move).
+    window.location.replace(ask ? `/?ask=${encodeURIComponent(ask)}` : "/");
   }
 
   const field =
