@@ -49,7 +49,8 @@ def build_graph(checkpointer, pool: AsyncConnectionPool | None, agents=None):
     g.add_node("compensate", make_compensate(agents))
     g.add_node("trips", manage.make_trips(agents))
     g.add_node("find_booking", manage.make_find_booking(agents), destinations=("cancel_booking", "context", END))
-    g.add_node("cancel_booking", manage.make_cancel_booking(agents))
+    g.add_node("cancel_booking", manage.make_cancel_booking(agents),
+               destinations=("cancel_booking", "next_request", END))
 
     g.add_edge(START, "router")
     g.add_conditional_edges("router", _after_router, {n: n for n in (
@@ -60,7 +61,7 @@ def build_graph(checkpointer, pool: AsyncConnectionPool | None, agents=None):
     g.add_edge("clarify", END)
     g.add_edge("next_request", "router")
     g.add_edge("swap", "book")
-    for n in ("unsupported", "no_results", "show_results", "compensate", "trips", "cancel_booking", "remember",
+    for n in ("unsupported", "no_results", "show_results", "compensate", "trips", "remember",
               "policy_answer"):
         g.add_conditional_edges(n, intake.after_done, {"next_request": "next_request", "end": END})
     return g.compile(checkpointer=checkpointer)

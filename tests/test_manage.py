@@ -211,6 +211,61 @@ async def test_flight_cancel_keeps_the_fee(setup):
     assert Money(**receipt_of(text(out))["fee"]) == Money.from_rupees(3000)
 
 
+async def package(pool, user, offers) -> tuple[list[str], str]:
+    """Flight + hotel paid in one payment, as the book node does for book_package."""
+    key = f"bk-{uuid.uuid4()}"
+    total = sum((offer_price(o) for o in offers[1:]), offer_price(offers[0]))
+    await pay(pool, user, total, key)
+    refs = [await sandbox.confirm(pool, o, user, f"{key}:{i}", offer_price(o), payment_keys=[key])
+            for i, o in enumerate(offers)]
+    return refs, key
+
+
+async def test_cancelling_a_package_flight_offers_its_hotel(setup):
+    pool, me = setup["pool"], setup["user"]
+    (flight, hotel), _ = await package(pool, me, [FLIGHT, HOTEL])
+    other_hotel, _ = await paid_booking(pool, me, MUMBAI_HOTEL)          # another trip: never offered
+    await setup["say"](TripRequest(request_type="cancel_booking", booking_ref=flight))
+    out = await setup["resume"]({"action": "approve"})
+    assert f"Cancelled **{flight}**" in out["messages"][-1].content and "cancel it too?" in out["messages"][-1].content
+    q = card(out)
+    assert q["type"] == "approve_cancel" and q["booking"]["booking_ref"] == hotel and q["linked_to"] == flight
+    assert Money(**q["refund"]) == HOTEL.total and "same trip" in q["reason"]
+    out = await setup["resume"]({"action": "approve"})
+    assert out["status"] == "booking_cancelled" and hotel in text(out) and "__interrupt__" not in out
+    assert (await sandbox.get_booking(pool, me, hotel)).status == "CANCELLED"
+    assert (await sandbox.get_booking(pool, me, other_hotel)).status == "CONFIRMED"
+
+
+async def test_keeping_the_linked_hotel_leaves_it_booked(setup):
+    pool, me = setup["pool"], setup["user"]
+    (flight, hotel), _ = await package(pool, me, [FLIGHT, HOTEL])
+    await setup["say"](TripRequest(request_type="cancel_booking", booking_ref=flight))
+    await setup["resume"]({"action": "approve"})
+    out = await setup["resume"]({"action": "cancel"})
+    assert out["status"] == "cancelled" and f"{hotel} stays booked" in text(out)
+    assert (await sandbox.get_booking(pool, me, hotel)).status == "CONFIRMED"
+    assert (await sandbox.get_booking(pool, me, flight)).status == "CANCELLED"
+
+
+async def test_hotel_booked_apart_for_the_same_trip_is_offered_but_not_one_elsewhere(setup):
+    pool, me = setup["pool"], setup["user"]
+    flight, _ = await paid_booking(pool, me, FLIGHT)
+    rows = [b for b in [await sandbox.get_booking(pool, me, (await paid_booking(pool, me, o))[0])
+                        for o in (MUMBAI_HOTEL, HOTEL)]]
+    f = await sandbox.get_booking(pool, me, flight)
+    assert manage.linked_hotel(f, rows, date(2026, 12, 2)).title == HOTEL.name   # lands in Delhi, checks in that day
+    assert manage.linked_hotel(f, rows[:1], date(2026, 12, 2)) is None         # Mumbai hotel: not this trip
+
+
+async def test_cancelling_a_hotel_offers_nothing_more(setup):
+    pool, me = setup["pool"], setup["user"]
+    (_, hotel), _ = await package(pool, me, [FLIGHT, HOTEL])
+    await setup["say"](TripRequest(request_type="cancel_booking", booking_ref=hotel))
+    out = await setup["resume"]({"action": "approve"})
+    assert out["status"] == "booking_cancelled" and "__interrupt__" not in out
+
+
 async def test_declining_cancel_changes_nothing(setup):
     pool, me = setup["pool"], setup["user"]
     ref, key = await paid_booking(pool, me, HOTEL)

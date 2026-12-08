@@ -2,6 +2,8 @@
 
 Continues [report7Dec.md](report7Dec.md). Newest first. One bullet per change: what was wrong or missing, what changed, and how it was checked.
 
+- **Cancelling a flight now offers to cancel its hotel.** A flight and hotel of the same trip were unrelated, so cancelling the flight left the hotel booked with no warning. They are now linked: by the payment that paid for both, or by the same date and city. After the flight is cancelled, TripMate names the hotel and shows a "Cancel the hotel too?" card with its refund, and the user picks Cancel or Keep. Covered by 4 database tests.
+
 - **Full feature audit against the architecture.** Every request type, follow-up and demo switch was run through the real agents and AI models with recorded search data, so no paid searches were used. These were found and fixed:
   - **Demo switches never fired from the chat.** Searches and price re-checks didn't say which user was acting, so the scenario switches (price jump, Akasa conflict, prompt injection, provider timeout, hotel question) did nothing outside the tests. They now pass the user, and all five were checked working end to end.
   - **"Is it cheaper on the 16th instead of the 15th?"** answered "couldn't find flights". It now compares the dates and says which is cheapest, or that the fare is the same on every date.

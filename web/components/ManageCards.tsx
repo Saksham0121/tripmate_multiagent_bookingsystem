@@ -13,7 +13,13 @@ export type Booking = {
   price: Money;
   refund: Money | null;
 };
-export type CancelPayload = { type: "approve_cancel"; booking: Booking; refund: Money };
+export type CancelPayload = {
+  type: "approve_cancel";
+  booking: Booking;
+  refund: Money;
+  linked_to?: string; // set when offering the hotel of a flight just cancelled
+  reason?: string;
+};
 export type ChooseBookingPayload = { type: "choose_booking"; options: Booking[] };
 
 const day = (iso: string) =>
@@ -42,8 +48,14 @@ export function CancelCard({
   };
   return (
     <section className={card}>
-      <h2 className="mb-2 text-base font-semibold">Cancel {b.booking_ref}?</h2>
-      <p className="mb-1 text-sm">{bookingLine(b)}</p>
+      <h2 className="mb-2 text-base font-semibold">
+        {payload.linked_to ? "Cancel the hotel too?" : `Cancel ${b.booking_ref}?`}
+      </h2>
+      {payload.reason && <p className="mb-2 text-sm text-zinc-600 dark:text-zinc-400">{payload.reason}</p>}
+      <p className="mb-1 text-sm">
+        {payload.linked_to && <strong>{b.booking_ref} · </strong>}
+        {bookingLine(b)}
+      </p>
       <p className="mb-4 text-sm">
         Refund under the fare rules: <strong className="tabular-nums">{inr(payload.refund)}</strong>
         {payload.refund.amount_minor < b.price.amount_minor && (
@@ -56,7 +68,7 @@ export function CancelCard({
           Cancel booking · refund {inr(payload.refund)}
         </button>
         <button type="button" disabled={sent} onClick={() => choose("cancel")} className={secondary}>
-          Keep it
+          {payload.linked_to ? "Keep the hotel" : "Keep it"}
         </button>
       </div>
     </section>

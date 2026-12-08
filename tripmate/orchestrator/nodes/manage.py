@@ -5,6 +5,7 @@ ref the client sends back must be one of the listed options (RULES.md #12). Mone
 
 find_booking -> (several match) interrupt choose_booking
              -> cancel: cancel_booking (interrupt approve_cancel) -> sandbox.cancel + refund
+                -> a cancelled flight's same-trip hotel: cancel_booking again for it (the user approves or keeps it)
              -> change (flight): search the new date -> rank -> approval card with a change quote per option
                 -> reprice -> payment (only if something is due) -> book: apply_change
 """
@@ -18,6 +19,7 @@ from langgraph.types import Command, interrupt
 
 from tripmate.agents.booking_agent import payments, sandbox
 from tripmate.agents.price_agent import pricing
+from tripmate.orchestrator.nodes import intake
 from tripmate.orchestrator.nodes.common import done, forget_stay, receipt, receipt_item, request_of
 from tripmate.orchestrator.ranking import TIME_WINDOWS
 from tripmate.shared import geo
@@ -205,7 +207,8 @@ def make_find_booking(agents):
             # Quote now, so the amount approved is the amount refunded.
             refund = Money.model_validate((await agents.call("refund_quote", {
                 "booking": target.model_dump(mode="json"), "now": datetime.now().isoformat()}))["refund"])
-            return Command(goto="cancel_booking", update={**update, "cancel_refund": refund.model_dump()})
+            return Command(goto="cancel_booking", update={**update, "cancel_refund": refund.model_dump(),
+                                                          "cancel_linked_from": None})
         if target.kind == "hotel":
             return Command(goto=END, update={**update, **done(
                 state, f"Hotel bookings can't be changed in place. Say \"cancel {target.booking_ref}\" and then "
@@ -230,39 +233,79 @@ def make_find_booking(agents):
     return find_booking
 
 
+def linked_hotel(flight: BookingView, rows: list[BookingView], today: date) -> BookingView | None:
+    """The upcoming confirmed hotel of the same trip: paid for together with the flight (a package), or else
+    checking in on the day the flight leaves or lands (a red-eye lands the next day), in the city it flies to."""
+    keys, city = set(flight.payment_keys), city_of(flight)
+    arrives = flight.item.get("arrives_at")
+    days = {flight.starts_on, date.fromisoformat(str(arrives)[:10]) if arrives else flight.starts_on}
+
+    def together(h: BookingView) -> bool:
+        return bool(keys & set(h.payment_keys))
+
+    hotels = [h for h in rows if h.kind == "hotel" and h.status == "CONFIRMED" and h.starts_on >= today
+              and (together(h) or (city is not None and h.starts_on in days and city_of(h) == city))]
+    return min(hotels, key=lambda h: (not together(h), h.starts_on), default=None)
+
+
 def make_cancel_booking(agents):
-    async def cancel_booking(state, config) -> dict:
+    async def cancel_booking(state, config) -> Command:
         b = BookingView.model_validate(state["target_booking"])
         refund = Money.model_validate(state["cancel_refund"])
-        decision = interrupt({
-            "type": "approve_cancel", "mode": "demo", "booking": b.model_dump(mode="json"),
-            "refund": refund.model_dump(),
-            "message": f"Cancel {b.booking_ref}? You'll get {refund.display()} back.",
-        })
+        linked_from = state.get("cancel_linked_from")
+
+        def finish(update: dict) -> Command:
+            nxt = intake.after_done({**state, **update})
+            return Command(goto=END if nxt == "end" else nxt, update=update)
+
+        ask = {"type": "approve_cancel", "mode": "demo", "booking": b.model_dump(mode="json"),
+               "refund": refund.model_dump(), "message": f"Cancel {b.booking_ref}? You'll get {refund.display()} back."}
+        if linked_from:
+            ask |= {"linked_to": linked_from,
+                    "reason": f"This hotel was booked for the same trip as flight {linked_from}, which you just "
+                              "cancelled."}
+        decision = interrupt(ask)
         decision = decision if isinstance(decision, dict) else {}
         if decision.get("action") != "approve":
-            return done(state, f"Okay, {b.booking_ref} stays booked.", "cancelled")
+            return finish(done(state, f"Okay, {b.booking_ref} stays booked.", "cancelled"))
         key = f"cancel:{b.booking_ref}"  # one cancellation and one refund per booking, whatever re-runs
         await agents.call("cancel_booking", {"booking_ref": b.booking_ref, "refund": refund.model_dump(), "key": key},
                           user_id=_user(config))
         await forget_stay(agents, b.booking_ref, _user(config))
         fee = b.price - refund if refund.amount_minor < b.price.amount_minor else Money(amount_minor=0)
 
+        # A flight's same-trip hotel: offer to cancel it too (only after a flight the user cancelled themselves).
+        hotel = linked_hotel(b, await _bookings(agents, config), date.today()) if b.kind == "flight" else None
+        hint = ""
+        if hotel:
+            where = f" in {city_of(hotel)}" if city_of(hotel) else ""
+            hint = (f"\n\nYour hotel **{hotel.title}**{where} ({hotel.booking_ref}, from {hotel.starts_on:%a %d %b}) "
+                    "was booked for the same trip. Do you want to cancel it too?")
+
         def card(note: str | None = None) -> str:
             return receipt("cancelled", [receipt_item(b.booking_ref, "CANCELLED", b.item, b.price)],
                            refund=refund.model_dump(), fee=fee.model_dump(), note=note)
         if not refund.amount_minor:
-            return done(state, f"Cancelled **{b.booking_ref}** ({b.title}). No refund is due under the fare rules."
-                        + card(), "booking_cancelled")
-        try:
-            await agents.call("refund_from", {"booking_keys": b.payment_keys, "amount": refund.model_dump(),
-                                              "key": key}, user_id=_user(config))
-        except payments.PaymentError as e:
-            return done(state, f"Cancelled **{b.booking_ref}**, but the refund of {refund.display()} couldn't be "
-                               f"sent automatically ({e}). Support will follow up."
-                        + card("The refund couldn't be sent automatically. Support will follow up."), "booking_cancelled")
-        return done(state, f"Cancelled **{b.booking_ref}** ({b.title}). {refund.display()} has been refunded."
-                    + card(), "booking_cancelled")
+            update = done(state, f"Cancelled **{b.booking_ref}** ({b.title}). No refund is due under the fare rules."
+                          + hint + card(), "booking_cancelled")
+        else:
+            try:
+                await agents.call("refund_from", {"booking_keys": b.payment_keys, "amount": refund.model_dump(),
+                                                  "key": key}, user_id=_user(config))
+                update = done(state, f"Cancelled **{b.booking_ref}** ({b.title}). {refund.display()} has been "
+                              "refunded." + hint + card(), "booking_cancelled")
+            except payments.PaymentError as e:
+                update = done(state, f"Cancelled **{b.booking_ref}**, but the refund of {refund.display()} couldn't "
+                              f"be sent automatically ({e}). Support will follow up." + hint
+                              + card("The refund couldn't be sent automatically. Support will follow up."),
+                              "booking_cancelled")
+        if not hotel:
+            return finish(update)
+        hotel_refund = Money.model_validate((await agents.call("refund_quote", {
+            "booking": hotel.model_dump(mode="json"), "now": datetime.now().isoformat()}))["refund"])
+        return Command(goto="cancel_booking", update={
+            **update, "target_booking": hotel.model_dump(mode="json"), "cancel_refund": hotel_refund.model_dump(),
+            "cancel_linked_from": b.booking_ref})
     return cancel_booking
 
 

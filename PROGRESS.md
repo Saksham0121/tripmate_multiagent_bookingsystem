@@ -5,7 +5,7 @@
 
 **Current phase:** Phase 4 🔨 in progress ([docs/plans/phase-4.md](docs/plans/phase-4.md)): P4.1–P4.8 done, P4.9 docs written (rehearsal + full Docker/web fresh-clone check left), P4.10 blocked. **Phase 5 (MCP server, v2) 🔨** on branch `phase-5` (from `phase-4`): built and tested, browser check of the web hand-off left ([docs/plans/mcp-server.md](docs/plans/mcp-server.md))
 **Mode:** demo (no real bookings, no real money)
-**Last updated:** 2026-12-07 (session 17)
+**Last updated:** 2026-12-08 (session 18, cancel the hotel with its flight)
 
 ---
 
@@ -214,6 +214,7 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 | 2026-12-07 | Web chat thread id per user in localStorage, replayed by CopilotKit's InMemoryAgentRunner (owner-scoped via identifyUser); lost on web restart | Smallest fix for reloads; persistent runner when restarts matter |
 | 2026-12-07 | A refined search stays a search unless the turn has a booking word or a pick (code guard after the router) | Model alone flipped "only after 6pm" into a booking |
 | 2026-12-07 | Claude's chosen options travel as `pick` ids in the continue link; the web card only pre-selects them, the user still approves | Approval stays in the web app (RULES); ids are deterministic so they match the re-run |
+| 2026-12-08 | Flight and hotel are related by a shared payment (package) or same date + destination city; no new trip table | The link already exists in `payment_keys`; a separate trip id would need a migration for no extra behaviour |
 | 2026-12-07 | A provider "hasn't returned any results" answer is an empty result, not a `SearchError` | Users were told search was down when a route just had no flights |
 
 ## Blockers / open questions
@@ -235,6 +236,13 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 ---
 
 ## Session log
+
+### 2026-12-08 (session 18): offer to cancel the hotel when its flight is cancelled
+**Done (owner request: a flight and hotel of the same trip should be related; cancelling the flight should ask about the hotel):**
+- `manage.linked_hotel` finds the upcoming confirmed hotel of the same trip. It matches a hotel paid in the same payment as the flight (a package, via the shared `payment_keys`; still true after a date change). Failing that, it matches a hotel checking in on the day the flight leaves or lands, in the city it flies to.
+- After the user approves a flight cancellation, `cancel_booking` says the hotel was booked for the same trip and loops into itself with that hotel. The user sees the usual cancel card, marked "Cancel the hotel too?" with the reason and the hotel's refund quote, and chooses to cancel it or keep it. A hotel cancellation, a declined flight cancellation or an unrelated hotel offers nothing. New state field `cancel_linked_from`. `cancel_booking` now routes with `Command`, so the multi-intent `after_done` routing still applies.
+- **Tests:** 4 new in `test_manage.py`: package hotel offered and cancelled while another trip's hotel stays; keeping it; separately booked same-trip hotel offered (red-eye landing the next day) but not one in another city; cancelling a hotel offers nothing. Offline suite 418 passed; ruff, tsc and eslint clean. API and web containers rebuilt and respond.
+- **Not checked live in the browser:** that needs a new booking (SerpApi searches), so it was left to the owner.
 
 ### 2026-12-07 (session 17): full feature audit against the architecture
 **Done (owner request: test every feature, fix and improve existing ones, no new agents, spend as little SerpApi as possible):**
