@@ -72,6 +72,8 @@ class RouterOutput(BaseModel):
     preferences: list[RouterPreference]
     sub_requests: list[str]
     pick_option: int | None
+    booking_kind: Literal["any", "flight", "hotel"]
+    trip_scope: Literal["all", "upcoming", "past", "cancelled"]
 
 
 SYSTEM = """You turn a traveller's messages into structured fields for TripMate, a flight and hotel booking assistant.
@@ -110,6 +112,10 @@ Rules:
   "my Delhi hotel" -> hotels [{{near: "Delhi"}}], "my flight to Delhi" -> flights [{{destination_iata: "DEL"}}],
   "my hotel" -> hotels [{{}}] (every field null), "all my trips" -> no hotels or flights.
   For modify_booking put the NEW date in flights[0].depart_date. Leave everything else null.
+- booking_kind (questions about existing bookings): "hotel" when they ask about hotel bookings/stays, "flight" for
+  flight bookings, else "any". "list all my hotel bookings" -> list_trips, booking_kind "hotel".
+- trip_scope (questions about existing bookings): "upcoming" for confirmed / upcoming / active / not yet travelled
+  bookings, "past" for past / completed trips, "cancelled" for cancelled ones, else "all" (every booking made).
 - Put the user's question in `question` for policy_question / out_of_scope, else null.
 - hotels[].like_trip: when the user wants a hotel "like my X trip/stay", the short reference, e.g. "Goa trip".
 - preferences: only for update_preferences ("from now on…", "I always prefer…"): one entry per preference with the
@@ -217,6 +223,8 @@ async def route(text: str, today: date) -> TripRequest:
             for p in out.preferences if p.text],
         sub_requests=[s for s in out.sub_requests if s.strip()] if len(out.sub_requests) > 1 else [],
         pick_option=out.pick_option if out.pick_option and 1 <= out.pick_option <= MAX_PICK else None,
+        trip_kind=out.booking_kind,
+        trip_scope=out.trip_scope,
     )
     req.missing_fields = missing_fields(req, today)
     return req

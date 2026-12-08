@@ -96,6 +96,9 @@ class TripRequest(BaseModel):
     preferences: list[Preference] = []  # update_preferences
     sub_requests: list[str] = []        # multi-intent: each a self-contained sentence, in order (P3.10)
     pick_option: int | None = None      # follow-up "the second one" -> 2 (code maps it to an offer id)
+    # list_trips / booking_status: which bookings ("my confirmed hotels" -> hotel + upcoming)
+    trip_kind: Literal["any", "flight", "hotel"] = "any"
+    trip_scope: Literal["all", "upcoming", "past", "cancelled"] = "all"
     missing_fields: list[str] = []
 
 

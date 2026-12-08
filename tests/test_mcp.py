@@ -172,8 +172,10 @@ async def test_list_trips_filters_by_kind_city_and_status_and_names_the_city(mcp
     def refs(out):
         return {b["booking_ref"]: b["city"] for b in out["bookings"]}
     assert refs(data(await mcp.call_tool("list_trips", {}))) == {flight: "Delhi", delhi: "Delhi", mumbai: "Mumbai"}
-    hotels = data(await mcp.call_tool("list_trips", {"kind": "hotel", "confirmed_only": True}))
+    hotels = data(await mcp.call_tool("list_trips", {"kind": "hotel", "scope": "upcoming"}))
     assert refs(hotels) == {mumbai: "Mumbai"}
+    assert refs(data(await mcp.call_tool("list_trips", {"kind": "hotel"}))) == {delhi: "Delhi", mumbai: "Mumbai"}
+    assert refs(data(await mcp.call_tool("list_trips", {"scope": "cancelled"}))) == {delhi: "Delhi"}
     assert refs(data(await mcp.call_tool("list_trips", {"city": "Bombay"}))) == {mumbai: "Mumbai"}
     assert refs(data(await mcp.call_tool("list_trips", {"city": "delhi", "kind": "flight"}))) == {flight: "Delhi"}
     assert data(await mcp.call_tool("get_trip", {"booking_ref": mumbai}))["booking"]["city"] == "Mumbai"

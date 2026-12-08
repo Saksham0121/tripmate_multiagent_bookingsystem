@@ -51,14 +51,35 @@ def booking_line(b: BookingView) -> str:
             f"{b.status}{refund}")
 
 
-def wanted(b: BookingView, req: TripRequest) -> bool:
-    """Confirmed bookings (past or upcoming) that fit what the user said: kind, city, date."""
+# list_trips scopes; "all" = every booking made (a failed or unpaid attempt was never a booking)
+SCOPES = {
+    "all": lambda b, today: b.status in ("CONFIRMED", "CANCELLED", "CHANGED"),
+    "upcoming": lambda b, today: b.status == "CONFIRMED" and b.starts_on >= today,
+    "past": lambda b, today: b.status == "CONFIRMED" and b.starts_on < today,
+    "cancelled": lambda b, today: b.status == "CANCELLED",
+}
+SCOPE_WORD = {"all": "", "upcoming": "upcoming confirmed ", "past": "past ", "cancelled": "cancelled "}
+
+
+def wanted(b: BookingView, req: TripRequest, today: date) -> bool:
+    """Bookings that fit what the user said: kind, scope (list_trips; "my hotel" = a confirmed one), place, date."""
     same_kind = [i for i in req.items if i.kind == b.kind]
-    return b.status == "CONFIRMED" and bool(same_kind) and any(_item_matches(b, i, False) for i in same_kind)
+    if (req.items and not same_kind) or req.trip_kind not in ("any", b.kind):
+        return False
+    in_scope = b.status == "CONFIRMED" if req.request_type == "booking_status" else SCOPES[req.trip_scope](b, today)
+    return in_scope and (not same_kind or any(_item_matches(b, i, False) for i in same_kind))
 
 
-def _answer(rows: list[BookingView], kinds: set[str]) -> str:
-    if len(rows) == 1 and rows[0].kind == "hotel":
+def what_of(req: TripRequest) -> str:
+    """"upcoming confirmed hotel bookings", "bookings"."""
+    kinds = {i.kind for i in req.items} or ({req.trip_kind} - {"any"})
+    kind = f"{kinds.pop()} " if len(kinds) == 1 else ""
+    scope = SCOPE_WORD[req.trip_scope] if req.request_type == "list_trips" else "confirmed "
+    return f"{scope}{kind}bookings"
+
+
+def _answer(rows: list[BookingView], kinds: set[str], what: str = "hotel bookings") -> str:
+    if len(rows) == 1 and rows[0].kind == "hotel" and what == "confirmed hotel bookings":  # "which city is my hotel"
         b = rows[0]
         where = f"is in **{city_of(b)}**" if city_of(b) else "has no known city"
         return f"Your hotel **{b.title}** {where} (check-in {b.starts_on:%a %d %b}, {b.booking_ref}).\n\n" + booking_line(b)
@@ -66,9 +87,9 @@ def _answer(rows: list[BookingView], kinds: set[str]) -> str:
         by_city: dict[str, list[BookingView]] = {}
         for b in rows:
             by_city.setdefault(city_of(b) or "Other", []).append(b)
-        return "Your hotel bookings by city:\n\n" + "\n\n".join(
+        return f"Your {what} by city:\n\n" + "\n\n".join(
             f"**{c}**\n" + "\n".join(map(booking_line, bs)) for c, bs in by_city.items())
-    return "Your bookings:\n\n" + "\n".join(map(booking_line, rows))
+    return f"Your {what}:\n\n" + "\n".join(map(booking_line, rows))
 
 
 def _plural(n: int, word: str) -> str:
@@ -97,8 +118,8 @@ def trips_card(rows: list[BookingView], today: date) -> str:
               "refund": b.refund.model_dump() if b.refund else None,
               "passengers": passengers_of(b) if b.kind == "flight" else None} for b in rows]
     # active upcoming trips first (soonest first), then past, cancelled and changed ones (latest first)
-    items.sort(key=lambda i: (i["status"] != "CONFIRMED" or not i["upcoming"],
-                              i["starts_on"] if i["upcoming"] else date.max - i["starts_on"]))
+    items.sort(key=lambda i: (not (active := i["status"] == "CONFIRMED" and i["upcoming"]),
+                              i["starts_on"].toordinal() * (1 if active else -1)))
     return receipt("trips", items, headline=headline(rows, today))
 
 
@@ -116,22 +137,19 @@ def make_trips(agents):
             if b is None:
                 return done(state, f"I couldn't find booking {ref} in your trips.", "not_found")
             return done(state, "Your booking:\n\n" + booking_line(b) + trips_card([b], date.today()), "trips_shown")
-        rows, req = await _bookings(agents, config), request_of(state)
+        rows, req, today = await _bookings(agents, config), request_of(state), date.today()
         if not rows:
             return done(state, "You have no bookings yet.", "trips_shown")
-        if not req.items:
-            return done(state, "Your bookings:\n\n" + "\n".join(map(booking_line, rows)) + trips_card(rows, date.today()),
-                        "trips_shown")
-        # "my Delhi hotel", "my flights": code filters the user's own bookings by what the router read
-        rows = [b for b in rows if wanted(b, req)]
-        kinds = {i.kind for i in req.items}
+        # "my Delhi hotel", "my confirmed flights": code filters the user's own bookings by what the router read
+        rows, what = [b for b in rows if wanted(b, req, today)], what_of(req)
         if not rows:
-            what = " or ".join(sorted(kinds))
-            return done(state, f"I couldn't find a confirmed {what} booking matching that.", "trips_shown")
+            return done(state, f"You have no {what} matching that." if req.items else f"You have no {what}.",
+                        "trips_shown")
         recent = [b for b in rows if b.booking_ref in (state.get("last_booked") or [])]
-        if req.request_type == "booking_status" and recent:  # "my hotel" right after booking one = that one
+        if req.request_type == "booking_status" and req.items and recent:  # "my hotel" right after booking one
             rows = recent
-        return done(state, _answer(rows, kinds) + trips_card(rows, date.today()), "trips_shown")
+        kinds = {b.kind for b in rows}
+        return done(state, _answer(rows, kinds, what) + trips_card(rows, today), "trips_shown")
     return trips
 
 

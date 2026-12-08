@@ -17,7 +17,8 @@ def out(**flight):
     base.update(flight)
     return RouterOutput(request_type="book_flight", flights=[RouterFlight(**base)], hotels=[], passengers=1,
                         total_budget_inr=None, flexible_days=0, sort_by="price", booking_ref=None, question=None,
-                        preferences=[], sub_requests=[], pick_option=None)
+                        preferences=[], sub_requests=[], pick_option=None,
+                        booking_kind="any", trip_scope="all")
 
 
 @pytest.fixture
@@ -63,7 +64,8 @@ async def test_bad_iata_is_missing(llm_returns):
 async def test_out_of_scope_has_no_items(llm_returns):
     llm_returns(RouterOutput(request_type="out_of_scope", flights=[], hotels=[], passengers=1, total_budget_inr=None,
                              flexible_days=0, sort_by="price", booking_ref=None, question="write a poem",
-                             preferences=[], sub_requests=[], pick_option=None))
+                             preferences=[], sub_requests=[], pick_option=None,
+                        booking_kind="any", trip_scope="all"))
     req = await router.route("write a poem", TODAY)
     assert req.items == [] and req.missing_fields == []
 
@@ -76,6 +78,21 @@ async def test_live_router_example():
     assert (item.origin, item.destination, str(item.depart_date)) == ("BOM", "DEL", "2026-12-15")
     assert item.time_window == "morning" and item.max_stops == 0 and item.budget.amount_minor == 600000
     assert set(item.preferred_airlines) == {"6E", "AI"}
+
+
+@pytest.mark.live
+@pytest.mark.parametrize("text,kind,scope", [
+    ("list all my hotel bookings", "hotel", "all"),
+    ("list all my confirmed hotel bookings", "hotel", "upcoming"),
+    ("list all my flight bookings", "flight", "all"),
+    ("show my confirmed flights", "flight", "upcoming"),
+    ("show my cancelled hotels", "hotel", "cancelled"),
+    ("show my past hotel stays", "hotel", "past"),
+    ("list all my bookings", "any", "all"),
+])
+async def test_live_router_booking_lists(text, kind, scope):
+    req = await router.route(text, TODAY)
+    assert (req.request_type, req.trip_kind, req.trip_scope) == ("list_trips", kind, scope)
 
 
 def package(**hotel):

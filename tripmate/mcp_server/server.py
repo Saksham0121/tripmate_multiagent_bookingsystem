@@ -23,7 +23,7 @@ from pydantic import Field
 
 from tripmate.orchestrator.agents import directory
 from tripmate.orchestrator.graph import build_graph
-from tripmate.orchestrator.nodes.manage import city_of
+from tripmate.orchestrator.nodes.manage import SCOPES, city_of
 from tripmate.shared import agent_auth, geo, resilience
 from tripmate.shared.a2a_client import InputRequired
 from tripmate.shared.config import Settings, UnsafeConfigError, assert_safe_mode, get_settings
@@ -235,18 +235,19 @@ async def list_trips(
     kind: Literal["flight", "hotel"] | None = None,
     city: Annotated[str | None, Field(min_length=2, max_length=40, description="e.g. 'Delhi'; a flight matches "
                                                                               "its destination city")] = None,
-    confirmed_only: bool = False,
+    scope: Literal["all", "upcoming", "past", "cancelled"] = "all",
 ) -> dict[str, Any]:
     """Your TripMate bookings (DEMO- references), newest first, each with its `city`. Filter by kind, city and
-    status to answer questions like "in which city is my hotel booked?" (kind=hotel, confirmed_only=true)."""
+    scope: all = every booking made, upcoming = confirmed and not yet travelled, past = confirmed and travelled,
+    cancelled. E.g. "list all my confirmed hotel bookings" -> kind=hotel, scope=upcoming."""
     want = geo.city_of(city) if city else None  # "Bombay" -> "mumbai"
 
     async def work():
         rows = [with_city(b) for b in (await call("list_bookings"))["bookings"]]
         return {"bookings": [b for b in rows if (not kind or b["kind"] == kind)
-                             and (not confirmed_only or b["status"] == "CONFIRMED")
+                             and SCOPES[scope](BookingView.model_validate(b), date.today())
                              and (not want or (b["city"] or "").lower() == want)]}
-    return await guarded("list_trips", {"kind": kind, "city": city, "confirmed_only": confirmed_only}, work)
+    return await guarded("list_trips", {"kind": kind, "city": city, "scope": scope}, work)
 
 
 async def get_trip(booking_ref: Annotated[str, Field(pattern=r"^[A-Za-z]{4}-[A-Za-z0-9]{4,12}$")]) -> dict[str, Any]:

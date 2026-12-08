@@ -5,7 +5,7 @@
 
 **Current phase:** Phase 4 🔨 in progress ([docs/plans/phase-4.md](docs/plans/phase-4.md)): P4.1–P4.8 done, P4.9 docs written (rehearsal + full Docker/web fresh-clone check left), P4.10 blocked. **Phase 5 (MCP server, v2) 🔨** on branch `phase-5` (from `phase-4`): built and tested, browser check of the web hand-off left ([docs/plans/mcp-server.md](docs/plans/mcp-server.md))
 **Mode:** demo (no real bookings, no real money)
-**Last updated:** 2026-12-08 (session 18, cancel the hotel with its flight)
+**Last updated:** 2026-12-08 (session 18, cancel the hotel with its flight; list bookings by kind and status)
 
 ---
 
@@ -214,6 +214,7 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 | 2026-12-07 | Web chat thread id per user in localStorage, replayed by CopilotKit's InMemoryAgentRunner (owner-scoped via identifyUser); lost on web restart | Smallest fix for reloads; persistent runner when restarts matter |
 | 2026-12-07 | A refined search stays a search unless the turn has a booking word or a pick (code guard after the router) | Model alone flipped "only after 6pm" into a booking |
 | 2026-12-07 | Claude's chosen options travel as `pick` ids in the continue link; the web card only pre-selects them, the user still approves | Approval stays in the web app (RULES); ids are deterministic so they match the re-run |
+| 2026-12-08 | "Confirmed" bookings in a list mean confirmed and not yet travelled; "all" = confirmed + cancelled + changed | Owner's definition; a failed or unpaid attempt was never a booking |
 | 2026-12-08 | Flight and hotel are related by a shared payment (package) or same date + destination city; no new trip table | The link already exists in `payment_keys`; a separate trip id would need a migration for no extra behaviour |
 | 2026-12-07 | A provider "hasn't returned any results" answer is an empty result, not a `SearchError` | Users were told search was down when a route just had no flights |
 
@@ -243,6 +244,24 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 - After the user approves a flight cancellation, `cancel_booking` says the hotel was booked for the same trip and loops into itself with that hotel. The user sees the usual cancel card, marked "Cancel the hotel too?" with the reason and the hotel's refund quote, and chooses to cancel it or keep it. A hotel cancellation, a declined flight cancellation or an unrelated hotel offers nothing. New state field `cancel_linked_from`. `cancel_booking` now routes with `Command`, so the multi-intent `after_done` routing still applies.
 - **Tests:** 4 new in `test_manage.py`: package hotel offered and cancelled while another trip's hotel stays; keeping it; separately booked same-trip hotel offered (red-eye landing the next day) but not one in another city; cancelling a hotel offers nothing. Offline suite 418 passed; ruff, tsc and eslint clean. API and web containers rebuilt and respond.
 - **Not checked live in the browser:** that needs a new booking (SerpApi searches), so it was left to the owner.
+
+**List bookings by kind and status (owner request: "list all my hotel bookings" lists every hotel booking made; "list all my confirmed hotel bookings" only confirmed ones not yet travelled; same for flights):**
+- **Why it didn't work:**
+  - The router dropped the kind: "all my hotel bookings" came back with no hotel, so every booking was listed, flights too.
+  - No field carried "confirmed", "past" or "cancelled".
+  - The filter always kept confirmed bookings only, so cancelled bookings never showed.
+- **The fix:**
+  - New router fields `booking_kind` (any/flight/hotel) and `trip_scope` (all/upcoming/past/cancelled), copied to `TripRequest.trip_kind` / `trip_scope`.
+  - `manage.SCOPES`: all = confirmed + cancelled + changed (failed attempts were never bookings); upcoming = confirmed and not yet started; past = confirmed and started; cancelled.
+  - `wanted` applies kind, scope and place/date. "My hotel" (booking_status) still means a confirmed one.
+  - The reply heading names the scope, e.g. "Your upcoming confirmed hotel bookings by city", or "You have no cancelled flight bookings."
+- **Claude:** MCP `list_trips` replaces `confirmed_only` with the same `scope` (same `SCOPES`). Claude sessions need an app restart to get it.
+- **Bug found on the way:** the trips card crashed (sorting a date against a time difference) when a list mixed an upcoming cancelled booking with a past one. It now sorts by day number.
+- **Tests:**
+  - New `test_list_hotels_or_flights_by_scope` covers 9 kind/scope combinations, including past and cancelled; MCP test extended.
+  - New live parametrised router test for 7 phrasings: 9/9 live router tests pass.
+  - Offline suite 419 passed; ruff clean.
+  - Browser as Alice: confirmed hotels 4, all hotels 6 (with 2 cancelled), confirmed flights 8, all flights 10 (with 1 changed and 1 cancelled).
 
 ### 2026-12-07 (session 17): full feature audit against the architecture
 **Done (owner request: test every feature, fix and improve existing ones, no new agents, spend as little SerpApi as possible):**

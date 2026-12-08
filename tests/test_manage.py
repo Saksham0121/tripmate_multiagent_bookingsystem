@@ -151,7 +151,38 @@ async def test_my_hotel_means_the_one_just_booked_in_this_conversation(setup):
 async def test_my_hotel_with_no_hotel_booked_says_so(setup):
     await paid_booking(setup["pool"], setup["user"], FLIGHT)
     out = text(await setup["say"](MY_HOTEL, "which city is my hotel in?"))
-    assert "couldn't find a confirmed hotel booking" in out
+    assert "You have no confirmed hotel bookings" in out
+
+
+def listing(kind="any", scope="all"):
+    return TripRequest(request_type="list_trips", trip_kind=kind, trip_scope=scope)
+
+
+async def test_list_hotels_or_flights_by_scope(setup):
+    pool, me = setup["pool"], setup["user"]
+    hotel, _ = await paid_booking(pool, me, HOTEL)                                    # upcoming
+    gone, _ = await paid_booking(pool, me, HOTEL2)                                    # cancelled below
+    await sandbox.cancel(pool, me, gone, Money.from_rupees(0), "cancel:test")
+    past, _ = await paid_booking(pool, me, HOTEL.model_copy(update={"check_in": date(2026, 11, 20)}))
+    flight, _ = await paid_booking(pool, me, FLIGHT)
+    past_flight, _ = await paid_booking(pool, me, FLIGHT.model_copy(update={
+        "departs_at": datetime(2026, 11, 1, 8), "arrives_at": datetime(2026, 11, 1, 10)}))
+
+    async def refs(req):
+        out = text(await setup["say"](req))
+        return {r for r in (hotel, gone, past, flight, past_flight) if r in out}, out
+    got, out = await refs(listing("hotel"))                       # "list all my hotel bookings"
+    assert got == {hotel, gone, past} and out.startswith("Your hotel bookings")
+    got, out = await refs(listing("hotel", "upcoming"))           # "list all my confirmed hotel bookings"
+    assert got == {hotel} and "upcoming confirmed hotel" in out
+    assert (await refs(listing("hotel", "past")))[0] == {past}
+    assert (await refs(listing("hotel", "cancelled")))[0] == {gone}
+    assert (await refs(listing("flight")))[0] == {flight, past_flight}
+    assert (await refs(listing("flight", "upcoming")))[0] == {flight}
+    assert (await refs(listing()))[0] == {hotel, gone, past, flight, past_flight}
+    assert (await refs(listing(scope="upcoming")))[0] == {hotel, flight}
+    out = text(await setup["say"](listing("flight", "cancelled")))
+    assert out == "You have no cancelled flight bookings."
 
 
 def test_last_booked_carries_until_the_next_booking():

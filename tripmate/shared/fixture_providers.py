@@ -52,7 +52,8 @@ def router_output(text: str):
                           budget_per_night_inr=None, like_trip=None, free_breakfast=None)] if book else []
     return RouterOutput(request_type="book_package" if book else "search_flights", flights=[flight], hotels=hotels,
                         passengers=1, total_budget_inr=None, flexible_days=0, sort_by="price", booking_ref=None,
-                        question=None, preferences=[], sub_requests=[], pick_option=None)
+                        question=None, preferences=[], sub_requests=[], pick_option=None,
+                        booking_kind="any", trip_scope="all")
 
 
 def install() -> None:

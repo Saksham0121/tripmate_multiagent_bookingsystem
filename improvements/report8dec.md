@@ -2,6 +2,8 @@
 
 Continues [report7Dec.md](report7Dec.md). Newest first. One bullet per change: what was wrong or missing, what changed, and how it was checked.
 
+- **List bookings by kind and status.** "List all my hotel bookings" used to list every booking, flights included, and never showed cancelled ones, because the AI step dropped "hotel" and nothing read "confirmed". Two new fields now carry the kind (hotel, flight or any) and the status filter (all, upcoming confirmed, past or cancelled), and code applies them. "All" shows every booking made, cancelled and changed included; "confirmed" shows only confirmed trips not yet travelled. Claude's `list_trips` has the same filter. Fixing it also exposed and fixed a crash in the trips card when a list mixed cancelled and past bookings. Checked with database tests, 9 live AI-routing tests and in the browser.
+
 - **Cancelling a flight now offers to cancel its hotel.** A flight and hotel of the same trip were unrelated, so cancelling the flight left the hotel booked with no warning. They are now linked: by the payment that paid for both, or by the same date and city. After the flight is cancelled, TripMate names the hotel and shows a "Cancel the hotel too?" card with its refund, and the user picks Cancel or Keep. Covered by 4 database tests.
 
 - **Full feature audit against the architecture.** Every request type, follow-up and demo switch was run through the real agents and AI models with recorded search data, so no paid searches were used. These were found and fixed:
