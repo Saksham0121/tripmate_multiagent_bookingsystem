@@ -148,8 +148,9 @@ export function MyTrips({ onAsk }: { onAsk: (text: string) => void }) {
     </>
   );
 
+  // px-1.5/pt-1.5 (offset by -mx-1.5/-mt-1.5) keep focus rings of edge controls inside the scroll box, which clips them
   return (
-    <div className="space-y-8 overflow-y-auto pb-6">
+    <div className="-mx-1.5 -mt-1.5 space-y-8 overflow-y-auto px-1.5 pt-1.5 pb-6">
       <div role="group" aria-label="Filter and sort bookings">
         <div className="mb-2 flex flex-wrap items-end gap-3">
           <Picker label="Type" value={filters.kind} options={KINDS} onChange={(kind) => set({ kind })} />

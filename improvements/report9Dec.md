@@ -4,6 +4,7 @@ Continues [report8dec.md](report8dec.md). Newest first.
 
 ## Update: filters moved to the top of My Trips
 
+- **Fixed: the Type dropdown's blue focus ring was cut off on its left edge.** My Trips scrolls inside its own box, which hid anything drawn past its edge. The box now has 6px of padding, offset by a negative margin so nothing moves, and the full ring shows. Checked in the browser.
 - **Why:** the filters sat inside "Past and cancelled", under the whole Upcoming list, so they were hard to find. "Confirmed (travelled)" also found nothing for an account whose confirmed trips are all still upcoming.
 - **Now the filter bar is the first thing in My Trips** and filters both sections, Upcoming and Past and cancelled.
 - **Status "Confirmed"** replaces "Confirmed (travelled)" and covers upcoming and travelled trips. Cancelled, changed and partly booked work as before.
