@@ -30,43 +30,45 @@ function toItem(b: TripBooking, today: string): TripItem {
   };
 }
 
-// Past and cancelled filters. "Travelled" is a confirmed booking whose date has passed.
+// Filters for both sections, shown at the top of My Trips.
 const KINDS = { all: "Flights and hotels", flight: "Flights", hotel: "Hotels" } as const;
 const STATUSES = {
   all: "Any status",
-  travelled: "Confirmed (travelled)",
+  confirmed: "Confirmed",
   cancelled: "Cancelled",
   changed: "Changed",
   partial: "Partly booked",
 } as const;
 const SORTS = {
+  natural: "Travel date",
   newest: "Travel date, newest first",
   oldest: "Travel date, oldest first",
   priceHigh: "Price, high to low",
   priceLow: "Price, low to high",
 } as const;
 type Filters = { kind: keyof typeof KINDS; status: keyof typeof STATUSES; city: string; sort: keyof typeof SORTS };
-const NO_FILTERS: Filters = { kind: "all", status: "all", city: "all", sort: "newest" };
+const NO_FILTERS: Filters = { kind: "all", status: "all", city: "all", sort: "natural" };
 
 const matchesStatus: Record<Filters["status"], (i: TripItem) => boolean> = {
   all: () => true,
-  travelled: (i) => i.status === "CONFIRMED",
+  confirmed: (i) => i.status === "CONFIRMED",
   cancelled: (i) => i.status === "CANCELLED",
   changed: (i) => i.status === "CHANGED",
   partial: (i) => !!i.partial,
 };
-const byOrder: Record<Filters["sort"], (a: TripItem, b: TripItem) => number> = {
+const byOrder: Record<Exclude<Filters["sort"], "natural">, (a: TripItem, b: TripItem) => number> = {
   newest: (a, b) => b.starts_on.localeCompare(a.starts_on),
   oldest: (a, b) => a.starts_on.localeCompare(b.starts_on),
   priceHigh: (a, b) => b.amount.amount_minor - a.amount.amount_minor,
   priceLow: (a, b) => a.amount.amount_minor - b.amount.amount_minor,
 };
 
-function filterPast(rest: TripItem[], f: Filters): TripItem[] {
-  return rest
+// "natural": upcoming soonest first, past and cancelled latest first.
+function applyFilters(list: TripItem[], f: Filters, natural: "newest" | "oldest"): TripItem[] {
+  return list
     .filter((i) => (f.kind === "all" || i.kind === f.kind) && matchesStatus[f.status](i))
     .filter((i) => f.city === "all" || i.city === f.city)
-    .sort(byOrder[f.sort]);
+    .sort(byOrder[f.sort === "natural" ? natural : f.sort]);
 }
 
 const SELECT =
@@ -121,16 +123,17 @@ export function MyTrips({ onAsk }: { onAsk: (text: string) => void }) {
 
   const today = new Date().toISOString().slice(0, 10);
   const items = trips.map((b) => toItem(b, today));
-  const upcoming = items.filter((i) => i.status === "CONFIRMED" && i.upcoming);
-  upcoming.sort((a, b) => a.starts_on.localeCompare(b.starts_on)); // soonest first
-  const rest = items.filter((i) => !upcoming.includes(i));
+  const isUpcoming = (i: TripItem) => i.status === "CONFIRMED" && i.upcoming;
+  const upcoming = applyFilters(items.filter(isUpcoming), filters, "oldest");
+  const rest = items.filter((i) => !isUpcoming(i));
+  const past = applyFilters(rest, filters, "newest");
   const cities = new Set(upcoming.map((i) => i.city).filter(Boolean));
-  const shown = filterPast(rest, filters);
-  const pastCities = Object.fromEntries([
+  const cityOptions = Object.fromEntries([
     ["all", "All cities"],
-    ...[...new Set(rest.map((i) => i.city).filter((c): c is string => !!c))].sort().map((c) => [c, c]),
+    ...[...new Set(items.map((i) => i.city).filter((c): c is string => !!c))].sort().map((c) => [c, c]),
   ]) as Record<string, string>;
   const filtered = JSON.stringify(filters) !== JSON.stringify(NO_FILTERS);
+  const shown = upcoming.length + past.length;
 
   const actions = (i: TripItem) => (
     <>
@@ -147,6 +150,24 @@ export function MyTrips({ onAsk }: { onAsk: (text: string) => void }) {
 
   return (
     <div className="space-y-8 overflow-y-auto pb-6">
+      <div role="group" aria-label="Filter and sort bookings">
+        <div className="mb-2 flex flex-wrap items-end gap-3">
+          <Picker label="Type" value={filters.kind} options={KINDS} onChange={(kind) => set({ kind })} />
+          <Picker label="Status" value={filters.status} options={STATUSES} onChange={(status) => set({ status })} />
+          <Picker label="City" value={filters.city} options={cityOptions} onChange={(city) => set({ city })} />
+          <Picker label="Sort by" value={filters.sort} options={SORTS} onChange={(sort) => set({ sort })} />
+          {filtered && (
+            <button type="button" onClick={() => setFilters(NO_FILTERS)} className={ACTION}>
+              Clear filters
+            </button>
+          )}
+        </div>
+        <p className="text-sm text-muted" aria-live="polite">
+          {filtered
+            ? `Showing ${shown} of ${items.length} bookings`
+            : `${items.length} booking${items.length === 1 ? "" : "s"}`}
+        </p>
+      </div>
       <section aria-label="Upcoming">
         <h2 className="mb-1 flex items-center gap-2 text-base font-semibold">
           <CalendarClock aria-hidden className="size-4 text-muted" strokeWidth={1.75} />
@@ -154,7 +175,9 @@ export function MyTrips({ onAsk }: { onAsk: (text: string) => void }) {
         </h2>
         <p className="mb-3 text-sm text-muted">
           {upcoming.length === 0
-            ? "Nothing coming up."
+            ? filtered
+              ? "No upcoming bookings match these filters."
+              : "Nothing coming up."
             : `${upcoming.length} booking${upcoming.length === 1 ? "" : "s"}${
                 cities.size ? ` in ${[...cities].join(", ")}` : ""
               }. Select one to see its details, change or cancel it.`}
@@ -173,27 +196,11 @@ export function MyTrips({ onAsk }: { onAsk: (text: string) => void }) {
             <History aria-hidden className="size-4 text-muted" strokeWidth={1.75} />
             Past and cancelled
           </h2>
-          <div className="mb-3 flex flex-wrap items-end gap-3">
-            <Picker label="Type" value={filters.kind} options={KINDS} onChange={(kind) => set({ kind })} />
-            <Picker label="Status" value={filters.status} options={STATUSES} onChange={(status) => set({ status })} />
-            <Picker label="City" value={filters.city} options={pastCities} onChange={(city) => set({ city })} />
-            <Picker label="Sort by" value={filters.sort} options={SORTS} onChange={(sort) => set({ sort })} />
-            {filtered && (
-              <button type="button" onClick={() => setFilters(NO_FILTERS)} className={ACTION}>
-                Clear filters
-              </button>
-            )}
-          </div>
-          <p className="mb-3 text-sm text-muted" aria-live="polite">
-            {shown.length === rest.length
-              ? `${rest.length} booking${rest.length === 1 ? "" : "s"}`
-              : `Showing ${shown.length} of ${rest.length} bookings`}
-          </p>
-          {shown.length === 0 ? (
-            <p className="text-sm text-muted">No bookings match these filters.</p>
+          {past.length === 0 ? (
+            <p className="text-sm text-muted">No past or cancelled bookings match these filters.</p>
           ) : (
             <ul className="space-y-2">
-              {shown.map((i) => (
+              {past.map((i) => (
                 <li key={i.ref}>
                   <TripRow item={i} open={false} showCity />
                 </li>

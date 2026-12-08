@@ -2,6 +2,16 @@
 
 Continues [report8dec.md](report8dec.md). Newest first.
 
+## Update: filters moved to the top of My Trips
+
+- **Why:** the filters sat inside "Past and cancelled", under the whole Upcoming list, so they were hard to find. "Confirmed (travelled)" also found nothing for an account whose confirmed trips are all still upcoming.
+- **Now the filter bar is the first thing in My Trips** and filters both sections, Upcoming and Past and cancelled.
+- **Status "Confirmed"** replaces "Confirmed (travelled)" and covers upcoming and travelled trips. Cancelled, changed and partly booked work as before.
+- **City** lists every city in your bookings, upcoming ones included.
+- **Sort by** has a new default, "Travel date": upcoming soonest first and past most recent first, as before. "Newest first", "oldest first" and the two price orders apply to both sections.
+- **One count line** under the bar: "16 bookings", or "Showing 12 of 16 bookings" when filtered. Each section says when nothing in it matches.
+- **Checked** in the browser after rebuilding the web container: every combination of type × status × city × sort (375) matched the booking data in both sections, with the count and Clear filters correct each time. The bar is above Upcoming, and Clear filters resets all four dropdowns. TypeScript and ESLint are clean.
+
 ## Filters and sorting in My Trips: Past and cancelled
 
 - **New filter bar above "Past and cancelled"** in the My Trips tab, with four dropdowns that can be combined:
