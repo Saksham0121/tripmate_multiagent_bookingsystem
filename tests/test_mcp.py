@@ -186,7 +186,7 @@ async def test_trip_spend_and_billing_history_show_only_my_money(mcp, pool):
     from tripmate.agents.booking_agent import payments
     from tripmate.shared.schemas import Money
     flight_offer = serpapi.parse_flights(FLIGHTS, LEG)[0]
-    (flight, hotel), _ = await package(pool, mcp.user, [flight_offer, HOTELS[0]])         # one payment, Delhi
+    (flight, hotel), key = await package(pool, mcp.user, [flight_offer, HOTELS[0]])       # one payment, Delhi
     mumbai, mkey = await paid_booking(pool, mcp.user, HOTELS[1].model_copy(update={"lat": 19.11, "lon": 72.87}))
     other, _ = await paid_booking(pool, await new_user(pool), HOTELS[1])                     # someone else's
     # cancel the Mumbai hotel with a ₹500 fee
@@ -220,6 +220,17 @@ async def test_trip_spend_and_billing_history_show_only_my_money(mcp, pool):
     assert len(one) == 1 and one[0]["refunds"][0]["amount"] == (m - Money.from_rupees(500)).display()
     assert one[0]["refunded"] == one[0]["refunds"][0]["amount"]
     assert "No booking" in error_text(await mcp.call_tool("billing_history", {"booking_ref": other}))
+
+    # a flight moved to another date: the old booking is CHANGED, its money moves to the new one
+    from tripmate.agents.booking_agent import sandbox
+    later = flight_offer.model_copy(update={"offer_id": "moved", "departs_at": flight_offer.departs_at.replace(day=16),
+                                            "arrives_at": flight_offer.arrives_at.replace(day=17)})
+    moved = (await sandbox.change(pool, mcp.user, flight, later, f"chg-{flight}", payment_keys=[key])).booking_ref
+    pkg = data(await mcp.call_tool("billing_history", {"booking_ref": moved}))["payments"]
+    assert len(pkg) == 1 and {b["booking_ref"]: b["status"] for b in pkg[0]["bookings"]} == {
+        flight: "CHANGED", hotel: "CONFIRMED", moved: "CONFIRMED"}
+    after = data(await mcp.call_tool("trip_spend", {}))
+    assert after["bookings"] == s["bookings"] and after["ledger"]["adjustments"] == "₹0"   # counted once, not twice
 
 
 def test_claude_gets_the_reply_text_without_the_web_card_data():
