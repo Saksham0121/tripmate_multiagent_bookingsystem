@@ -247,7 +247,7 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 - **Tests:** new db test `test_list_bookings_marks_partly_booked_trips` (kept / swapped / cancel-all). Offline 421 passed, db 134 passed; ruff, tsc and eslint clean. Real data: the rule marks only DEMO-9NC5XS (flight kept, hotel refunded). The first rule (any failed sibling) also marked a swapped-in hotel, which is why the rule was tightened.
 - **Browser (Alice, dev server on 3007):** type, status, city, sort, Clear filters, the empty state and the count all checked. `/api/trips` has `partial` on all 16 rows.
 - **Retest after the Docker rebuild** (booking-agent, api, web images rebuilt, all healthy): offline 421 and db 134 passed. A browser script as Alice ran every combination of type × status × city × sort (180) and compared each list, its order, the count line, the empty message and Clear filters with `/api/trips`: 180/180 matched. The city options matched the past bookings' cities, and Clear filters reset all four. Phone width (375 px) wraps the dropdowns cleanly. The partly-booked label wasn't seen on screen (Alice has none); it is covered by the db test and the SQL check.
-- Report: `improvements/report 9 December.md`.
+- Report: `improvements/report9Dec.md`.
 
 ### 2026-12-08 (session 18): offer to cancel the hotel when its flight is cancelled
 **Done (owner request: a flight and hotel of the same trip should be related; cancelling the flight should ask about the hotel):**
