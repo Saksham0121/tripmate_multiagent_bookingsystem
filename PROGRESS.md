@@ -5,7 +5,7 @@
 
 **Current phase:** Phase 4 🔨 in progress ([docs/plans/phase-4.md](docs/plans/phase-4.md)): P4.1–P4.8 done, P4.9 docs written (rehearsal + full Docker/web fresh-clone check left), P4.10 blocked. **Phase 5 (MCP server, v2) 🔨** on branch `phase-5` (from `phase-4`): built and tested, browser check of the web hand-off left ([docs/plans/mcp-server.md](docs/plans/mcp-server.md))
 **Mode:** demo (no real bookings, no real money)
-**Last updated:** 2026-12-08 (session 18, cancel the hotel with its flight; list bookings by kind and status)
+**Last updated:** 2026-12-08 (session 18, cancel the hotel with its flight; list bookings by kind and status; money tools for Claude)
 
 ---
 
@@ -214,6 +214,7 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 | 2026-12-07 | Web chat thread id per user in localStorage, replayed by CopilotKit's InMemoryAgentRunner (owner-scoped via identifyUser); lost on web restart | Smallest fix for reloads; persistent runner when restarts matter |
 | 2026-12-07 | A refined search stays a search unless the turn has a booking word or a pick (code guard after the router) | Model alone flipped "only after 6pm" into a booking |
 | 2026-12-07 | Claude's chosen options travel as `pick` ids in the continue link; the web card only pre-selects them, the user still approves | Approval stays in the web app (RULES); ids are deterministic so they match the re-run |
+| 2026-12-08 | Claude's money tools read through the booking agent with `bookings.read`, not raw SQL and not `payments.read` | Fixed per-user queries only; the MCP issuer keeps least privilege |
 | 2026-12-08 | "Confirmed" bookings in a list mean confirmed and not yet travelled; "all" = confirmed + cancelled + changed | Owner's definition; a failed or unpaid attempt was never a booking |
 | 2026-12-08 | Flight and hotel are related by a shared payment (package) or same date + destination city; no new trip table | The link already exists in `payment_keys`; a separate trip id would need a migration for no extra behaviour |
 | 2026-12-07 | A provider "hasn't returned any results" answer is an empty result, not a `SearchError` | Users were told search was down when a route just had no flights |
@@ -244,6 +245,16 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 - After the user approves a flight cancellation, `cancel_booking` says the hotel was booked for the same trip and loops into itself with that hotel. The user sees the usual cancel card, marked "Cancel the hotel too?" with the reason and the hotel's refund quote, and chooses to cancel it or keep it. A hotel cancellation, a declined flight cancellation or an unrelated hotel offers nothing. New state field `cancel_linked_from`. `cancel_booking` now routes with `Command`, so the multi-intent `after_done` routing still applies.
 - **Tests:** 4 new in `test_manage.py`: package hotel offered and cancelled while another trip's hotel stays; keeping it; separately booked same-trip hotel offered (red-eye landing the next day) but not one in another city; cancelling a hotel offers nothing. Offline suite 418 passed; ruff, tsc and eslint clean. API and web containers rebuilt and respond.
 - **Not checked live in the browser:** that needs a new booking (SerpApi searches), so it was left to the owner.
+
+**Money tools for Claude (owner picked options 1 and 2 of the database-access ideas):**
+- New `booking_agent/ledger.py`, read-only and fixed SQL, always filtered by the token's user:
+  - `spend_summary(since, until, kind, city)`: the user's confirmed and cancelled bookings, giving paid, refunded and net in total and by kind, city and month (India dates). Changed flights are left out, since the new booking carries their money. With no kind or city filter it adds `ledger`: every captured payment (exact) plus `adjustments`, the change fees and fare differences that belong to no single booking, so the parts add up. A kind or city filter drops the ledger, because one payment can cover a flight and a hotel.
+  - `payment_history(booking_ref?)`: the user's payments, newest first, up to 50. Each shows its status, amount, amount refunded, the bookings it paid for and every refund sent from it.
+- Booking agent actions `spend_summary` and `payment_history` use scope `bookings.read`, the user's own money, read-only. The MCP issuer is not given `payments.read`, which also covers the internal `payment_for`.
+- MCP tools `trip_spend` and `billing_history`, both read-only. They are not called "payment_history" because the tool-name test forbids any tool name that sounds like it pays.
+- **Tests:** new test_mcp test covers a package paid in one payment plus a separately paid hotel cancelled with a ₹500 fee, and another user's booking. It checks totals, by kind, by city and the ledger match; the kind + city filter; an empty range and a bad range; history linking one payment to two bookings; the refund under its payment; and another user's ref refused. Offline suite 420 passed; ruff clean.
+- **Real stdio as Alice** (booking agent container rebuilt): 15 tools listed. `trip_spend` gave 32 bookings, ₹179,165 paid, ₹89,498 refunded, ₹89,667 net, matching 24 captured payments with ₹0 adjustments. Delhi hotels gave 7 bookings. `billing_history` gave 26 payments (2 never captured). Claude sessions need an app restart to see the new tools.
+- **Found:** a booking test refund key (`cancel:test`) was shared across tests; idempotency correctly skipped the second refund. The new test uses a unique key.
 
 **List bookings by kind and status (owner request: "list all my hotel bookings" lists every hotel booking made; "list all my confirmed hotel bookings" only confirmed ones not yet travelled; same for flights):**
 - **Why it didn't work:**

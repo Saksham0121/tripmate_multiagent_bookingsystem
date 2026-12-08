@@ -4,7 +4,9 @@ The user is always the verified token's `sub`, never a field in the payload, so 
 bookings even with a forged request body.
 """
 
-from tripmate.agents.booking_agent import payments, sandbox
+from datetime import date
+
+from tripmate.agents.booking_agent import ledger, payments, sandbox
 from tripmate.orchestrator.nodes.common import offer_of
 from tripmate.shared.a2a_server import Skill, SkillContext, make_agent_app
 from tripmate.shared.schemas import FlightOffer, Money
@@ -63,12 +65,24 @@ def app(pool, url: str):
     async def refund_from(inp, ctx):
         return {"refund_ids": await payments.refund_from(pool, inp["booking_keys"], Money.model_validate(inp["amount"]),
                                                          inp["key"])}
+    async def spend_summary(inp, ctx):
+        day = (lambda k: date.fromisoformat(inp[k]) if inp.get(k) else None)
+        return await ledger.spend_summary(pool, _user(ctx), day("since"), day("until"), inp.get("kind"),
+                                          inp.get("city"))
+
+    async def payment_history(inp, ctx):
+        return await ledger.payment_history(pool, _user(ctx), inp.get("booking_ref"))
     return make_agent_app(NAME, "Payments, bookings, changes, cancellations and refunds (demo: sandbox provider).", url, [
         Skill("book_item", "Confirm one approved offer (idempotent per key).", "bookings.create", book_item),
         Skill("cancel_booking", "Cancel a booking (idempotent).", "bookings.cancel", cancel_booking),
         Skill("change_booking", "Replace a confirmed flight with a new one.", "bookings.create", change_booking),
         Skill("get_booking", "One of the user's bookings.", "bookings.read", get_booking),
         Skill("list_bookings", "The user's bookings, newest first.", "bookings.read", list_bookings),
+        # the user's own money, read-only: same scope as reading their bookings (MCP may hold it)
+        Skill("spend_summary", "What the user paid and got back, by kind, city and month.", "bookings.read",
+              spend_summary),
+        Skill("payment_history", "The user's payments and refunds, optionally for one booking.", "bookings.read",
+              payment_history),
         Skill("payment_for", "Payment ledger row for an approval.", "payments.read", payment_for),
         Skill("create_order", "Payment order for an approval (one per booking key).", "payments.create", create_order),
         Skill("confirm_payment", "Verify a checkout result (signature + gateway fetch).", "payments.create",

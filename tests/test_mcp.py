@@ -26,7 +26,7 @@ from tripmate.shared.schemas import Preference, TripRequest
 PKG = Path(mcp_server.__file__).parent
 ALL_TOOLS = {"search_flights", "search_hotels", "ask_policy", "list_trips", "get_trip", "list_notifications",
              "list_preferences", "save_preference", "forget_preference", "plan_trip", "continue_trip",
-             "request_cancellation", "choose_options"}
+             "request_cancellation", "choose_options", "trip_spend", "billing_history"}
 
 
 async def new_user(pool) -> str:
@@ -179,6 +179,47 @@ async def test_list_trips_filters_by_kind_city_and_status_and_names_the_city(mcp
     assert refs(data(await mcp.call_tool("list_trips", {"city": "Bombay"}))) == {mumbai: "Mumbai"}
     assert refs(data(await mcp.call_tool("list_trips", {"city": "delhi", "kind": "flight"}))) == {flight: "Delhi"}
     assert data(await mcp.call_tool("get_trip", {"booking_ref": mumbai}))["booking"]["city"] == "Mumbai"
+
+
+async def test_trip_spend_and_billing_history_show_only_my_money(mcp, pool):
+    from tests.test_manage import package
+    from tripmate.agents.booking_agent import payments
+    from tripmate.shared.schemas import Money
+    flight_offer = serpapi.parse_flights(FLIGHTS, LEG)[0]
+    (flight, hotel), _ = await package(pool, mcp.user, [flight_offer, HOTELS[0]])         # one payment, Delhi
+    mumbai, mkey = await paid_booking(pool, mcp.user, HOTELS[1].model_copy(update={"lat": 19.11, "lon": 72.87}))
+    other, _ = await paid_booking(pool, await new_user(pool), HOTELS[1])                     # someone else's
+    # cancel the Mumbai hotel with a ₹500 fee
+    m = HOTELS[1].total
+    async with pool.connection() as c:
+        await c.execute("UPDATE bookings SET status='CANCELLED', refund_minor=%s WHERE booking_ref=%s",
+                        (m.amount_minor - 50000, mumbai))
+    await payments.refund(pool, mkey, Money(amount_minor=m.amount_minor - 50000), f"cancel:{mumbai}")
+
+    s = data(await mcp.call_tool("trip_spend", {}))
+    fl, ho = flight_offer.price, HOTELS[0].total
+    paid = fl.amount_minor + ho.amount_minor + m.amount_minor
+    assert s["bookings"] == {"bookings": 3, "paid": Money(amount_minor=paid).display(),
+                             "refunded": Money(amount_minor=m.amount_minor - 50000).display(),
+                             "net": Money(amount_minor=fl.amount_minor + ho.amount_minor + 50000).display()}
+    assert s["ledger"]["payments"] == 2 and s["ledger"]["net"] == s["bookings"]["net"]
+    assert s["ledger"]["adjustments"] == "₹0"
+    assert set(s["by_kind"]) == {"flight", "hotel"} and s["by_kind"]["hotel"]["bookings"] == 2
+    assert s["by_city"]["Mumbai"]["net"] == "₹500" and s["by_city"]["Delhi"]["bookings"] == 2
+    delhi_hotels = data(await mcp.call_tool("trip_spend", {"kind": "hotel", "city": "new delhi"}))
+    assert delhi_hotels["bookings"]["paid"] == ho.display() and "ledger" not in delhi_hotels
+    assert data(await mcp.call_tool("trip_spend", {"since": "2030-01-01"}))["bookings"]["bookings"] == 0
+    assert "on or before" in error_text(await mcp.call_tool("trip_spend", {"since": "2026-12-09",
+                                                                            "until": "2026-12-01"}))
+
+    hist = data(await mcp.call_tool("billing_history", {}))["payments"]
+    assert len(hist) == 2 and all(p["status"] == "CAPTURED" for p in hist)
+    pkg = next(p for p in hist if len(p["bookings"]) == 2)
+    assert {b["booking_ref"] for b in pkg["bookings"]} == {flight, hotel} and pkg["refunds"] == []
+    one = data(await mcp.call_tool("billing_history", {"booking_ref": mumbai.lower()}))["payments"]
+    assert len(one) == 1 and one[0]["refunds"][0]["amount"] == (m - Money.from_rupees(500)).display()
+    assert one[0]["refunded"] == one[0]["refunds"][0]["amount"]
+    assert "No booking" in error_text(await mcp.call_tool("billing_history", {"booking_ref": other}))
 
 
 def test_claude_gets_the_reply_text_without_the_web_card_data():
