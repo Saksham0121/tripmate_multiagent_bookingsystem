@@ -38,6 +38,7 @@ export type TripItem = Item & {
   upcoming: boolean;
   refund: Money | null;
   passengers: number | null;
+  partial?: boolean; // paid together with an item that failed to book (My Trips)
 };
 type Trips = { kind: "trips"; items: TripItem[]; headline: string };
 type Receipt = {
@@ -253,6 +254,7 @@ export function TripRow({
           <span className={`rounded-md px-1.5 py-0.5 text-[11px] font-medium ${BADGE[item.status]}`}>
             {STATUS_LABEL[item.status]}
           </span>
+          {item.partial && <span className="text-[11px] text-muted">Partly booked</span>}
         </span>
         <ChevronDown
           aria-hidden

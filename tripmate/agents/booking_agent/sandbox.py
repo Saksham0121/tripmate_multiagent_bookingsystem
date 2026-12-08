@@ -50,7 +50,7 @@ def _view(row: dict) -> BookingView:
         booking_ref=row["booking_ref"], kind=kind, status=row["status"], title=title, starts_on=starts_on,
         price=Money(amount_minor=row["price_minor"], currency=row["currency"]),
         refund=Money(amount_minor=refund, currency=row["currency"]) if refund is not None else None,
-        item=item, created_at=row["created_at"], payment_keys=row["payment_keys"],
+        item=item, created_at=row["created_at"], payment_keys=row["payment_keys"], partial=row.get("partial", False),
     )
 
 
@@ -128,7 +128,18 @@ async def get_booking(pool: AsyncConnectionPool, user_id: str, booking_ref: str)
 async def list_bookings(pool: AsyncConnectionPool, user_id: str) -> list[BookingView]:
     async with pool.connection() as conn:
         rows = await (await conn.execute(
-            f"""SELECT {COLUMNS} FROM bookings WHERE user_id=%s AND booking_ref IS NOT NULL
+            # partial = the trip was kept partly booked: an item paid with this one failed, no alternative was booked
+            # for it (`{key}:{item}:alt`), and this item wasn't refunded by a cancel-all (`{key}:refund:{item}`).
+            # Key formats come from orchestrator/nodes/book.py.
+            f"""SELECT {COLUMNS},
+                       EXISTS (SELECT 1 FROM bookings f WHERE f.user_id=b.user_id AND f.status='FAILED'
+                                 AND f.payment_keys && b.payment_keys
+                                 AND NOT EXISTS (SELECT 1 FROM bookings a WHERE a.status <> 'FAILED'
+                                                   AND a.idempotency_key = f.idempotency_key || ':alt'))
+                       AND NOT EXISTS (SELECT 1 FROM refunds r WHERE r.idempotency_key =
+                             split_part(b.idempotency_key, ':', 1) || ':refund:' || split_part(b.idempotency_key, ':', 2))
+                       AS partial
+                FROM bookings b WHERE user_id=%s AND booking_ref IS NOT NULL
                 ORDER BY created_at DESC, id DESC LIMIT 100""", (user_id,)
         )).fetchall()
     return [_view(r) for r in rows]

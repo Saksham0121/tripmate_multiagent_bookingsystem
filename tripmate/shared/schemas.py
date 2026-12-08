@@ -134,6 +134,7 @@ class BookingView(BaseModel):
     item: dict          # offer snapshot (FlightOffer / HotelOffer as JSON)
     created_at: datetime
     payment_keys: list[str] = []  # booking keys of the payments that paid for it (a changed flight can have two)
+    partial: bool = False  # paid together with an item that failed to book (list_bookings only)
 
 
 class FlightOffer(BaseModel):

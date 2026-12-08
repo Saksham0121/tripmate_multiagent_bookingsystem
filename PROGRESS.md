@@ -5,7 +5,7 @@
 
 **Current phase:** Phase 4 🔨 in progress ([docs/plans/phase-4.md](docs/plans/phase-4.md)): P4.1–P4.8 done, P4.9 docs written (rehearsal + full Docker/web fresh-clone check left), P4.10 blocked. **Phase 5 (MCP server, v2) 🔨** on branch `phase-5` (from `phase-4`): built and tested, browser check of the web hand-off left ([docs/plans/mcp-server.md](docs/plans/mcp-server.md))
 **Mode:** demo (no real bookings, no real money)
-**Last updated:** 2026-12-08 (session 18, cancel the hotel with its flight; list bookings by kind and status; money tools for Claude)
+**Last updated:** 2026-12-09 (session 19, filters and sorting for past and cancelled trips in My Trips)
 
 ---
 
@@ -217,6 +217,7 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 | 2026-12-08 | Claude's money tools read through the booking agent with `bookings.read`, not raw SQL and not `payments.read` | Fixed per-user queries only; the MCP issuer keeps least privilege |
 | 2026-12-08 | "Confirmed" bookings in a list mean confirmed and not yet travelled; "all" = confirmed + cancelled + changed | Owner's definition; a failed or unpaid attempt was never a booking |
 | 2026-12-08 | Flight and hotel are related by a shared payment (package) or same date + destination city; no new trip table | The link already exists in `payment_keys`; a separate trip id would need a migration for no extra behaviour |
+| 2026-12-09 | "Partly booked" is derived from the ledger (failed sibling, no `:alt` replacement, no cancel-all refund); My Trips filters run in the browser | No new column or migration; the list is at most 100 rows, so client-side filtering needs no new API |
 | 2026-12-07 | A provider "hasn't returned any results" answer is an empty result, not a `SearchError` | Users were told search was down when a route just had no flights |
 
 ## Blockers / open questions
@@ -238,6 +239,15 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 ---
 
 ## Session log
+
+### 2026-12-09 (session 19): filter and sort past and cancelled trips
+**Done (owner request: filters in the past trips section for flights/hotels, confirmed/cancelled/partly booked, by city, plus sorting):**
+- My Trips "Past and cancelled" has dropdowns for type (all, flights, hotels), status (any, confirmed/travelled, cancelled, changed, partly booked), city (from the user's own past bookings) and sort (travel date newest/oldest, price high/low). It also has a count line ("Showing 2 of 4 bookings"), Clear filters and an empty message. Filtering runs in the browser on the data `/api/trips` already returns. Upcoming is unchanged.
+- `sandbox.list_bookings` returns `partial`. It is true when an item paid in the same payment FAILED, has no booked `{key}:{item}:alt` replacement, and this item has no cancel-all refund `{key}:refund:{item}` (key formats from `nodes/book.py`). `BookingView.partial` defaults to False. Trip rows show a "Partly booked" note.
+- **Tests:** new db test `test_list_bookings_marks_partly_booked_trips` (kept / swapped / cancel-all). Offline 421 passed, db 134 passed; ruff, tsc and eslint clean. Real data: the rule marks only DEMO-9NC5XS (flight kept, hotel refunded). The first rule (any failed sibling) also marked a swapped-in hotel, which is why the rule was tightened.
+- **Browser (Alice, dev server on 3007):** type, status, city, sort, Clear filters, the empty state and the count all checked. `/api/trips` has `partial` on all 16 rows.
+- **Blocker:** `docker compose up --build` timed out fetching base images while a macOS pop-up was open. The changed Python files were `docker cp`'d into the running booking-agent and api containers. The web container is stopped and the web app runs from `npm run dev` on 3007. **Next:** rebuild the stack once Docker can pull, which replaces the copied files and the dev server.
+- Report: `improvements/report 9 December.md`.
 
 ### 2026-12-08 (session 18): offer to cancel the hotel when its flight is cancelled
 **Done (owner request: a flight and hotel of the same trip should be related; cancelling the flight should ask about the hotel):**

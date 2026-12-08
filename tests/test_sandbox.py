@@ -137,3 +137,26 @@ async def test_list_bookings_newest_first(pool):
     first = await sandbox.confirm(pool, OFFER, u, k())
     second = await sandbox.confirm(pool, HOTEL, u, k())
     assert [v.booking_ref for v in await sandbox.list_bookings(pool, u)] == [second, first]
+
+
+async def test_list_bookings_marks_partly_booked_trips(pool):
+    """Hotel fails after the flight: keeping the flight is partly booked; a swapped-in hotel or cancel-all is not."""
+    u = user()
+
+    async def trip(outcome: str) -> str:
+        key = k()
+        flight = await sandbox.confirm(pool, OFFER, u, f"{key}:leg1", payment_keys=[key])
+        sandbox.FAIL_NEXT.add("hotel")
+        with pytest.raises(sandbox.ProviderError):
+            await sandbox.confirm(pool, HOTEL, u, f"{key}:stay1", payment_keys=[key])
+        if outcome == "swap":
+            await sandbox.confirm(pool, HOTEL, u, f"{key}:stay1:alt", payment_keys=[key])
+        if outcome == "cancel_all":  # compensate refunds every item, the booked flight included
+            async with pool.connection() as c:
+                await c.execute("INSERT INTO refunds (idempotency_key, payment_id, refund_id, amount_minor) "
+                                "VALUES (%s, 'pay_x', %s, 1)", (f"{key}:refund:leg1", k()))
+        return flight
+
+    kept, swapped, cancelled = await trip("keep"), await trip("swap"), await trip("cancel_all")
+    partial = {v.booking_ref: v.partial for v in await sandbox.list_bookings(pool, u) if v.kind == "flight"}
+    assert partial == {kept: True, swapped: False, cancelled: False}

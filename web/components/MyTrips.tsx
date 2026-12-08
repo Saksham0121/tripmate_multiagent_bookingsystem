@@ -6,7 +6,12 @@ import type { Booking } from "@/components/ManageCards";
 import { TripRow, type TripItem } from "@/components/ReceiptCard";
 
 // /api/trips adds these to each ledger row.
-type TripBooking = Booking & { item: TripItem["offer"]; city: string | null; passengers: number | null };
+type TripBooking = Booking & {
+  item: TripItem["offer"];
+  city: string | null;
+  passengers: number | null;
+  partial?: boolean;
+};
 
 function toItem(b: TripBooking, today: string): TripItem {
   return {
@@ -21,7 +26,75 @@ function toItem(b: TripBooking, today: string): TripItem {
     upcoming: b.starts_on >= today,
     refund: b.refund,
     passengers: b.passengers,
+    partial: b.partial,
   };
+}
+
+// Past and cancelled filters. "Travelled" is a confirmed booking whose date has passed.
+const KINDS = { all: "Flights and hotels", flight: "Flights", hotel: "Hotels" } as const;
+const STATUSES = {
+  all: "Any status",
+  travelled: "Confirmed (travelled)",
+  cancelled: "Cancelled",
+  changed: "Changed",
+  partial: "Partly booked",
+} as const;
+const SORTS = {
+  newest: "Travel date, newest first",
+  oldest: "Travel date, oldest first",
+  priceHigh: "Price, high to low",
+  priceLow: "Price, low to high",
+} as const;
+type Filters = { kind: keyof typeof KINDS; status: keyof typeof STATUSES; city: string; sort: keyof typeof SORTS };
+const NO_FILTERS: Filters = { kind: "all", status: "all", city: "all", sort: "newest" };
+
+const matchesStatus: Record<Filters["status"], (i: TripItem) => boolean> = {
+  all: () => true,
+  travelled: (i) => i.status === "CONFIRMED",
+  cancelled: (i) => i.status === "CANCELLED",
+  changed: (i) => i.status === "CHANGED",
+  partial: (i) => !!i.partial,
+};
+const byOrder: Record<Filters["sort"], (a: TripItem, b: TripItem) => number> = {
+  newest: (a, b) => b.starts_on.localeCompare(a.starts_on),
+  oldest: (a, b) => a.starts_on.localeCompare(b.starts_on),
+  priceHigh: (a, b) => b.amount.amount_minor - a.amount.amount_minor,
+  priceLow: (a, b) => a.amount.amount_minor - b.amount.amount_minor,
+};
+
+function filterPast(rest: TripItem[], f: Filters): TripItem[] {
+  return rest
+    .filter((i) => (f.kind === "all" || i.kind === f.kind) && matchesStatus[f.status](i))
+    .filter((i) => f.city === "all" || i.city === f.city)
+    .sort(byOrder[f.sort]);
+}
+
+const SELECT =
+  "rounded-lg border border-line bg-raised px-2 py-1.5 text-sm focus-visible:outline-2 focus-visible:outline-offset-2";
+
+function Picker<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: Record<T, string>;
+  onChange: (v: T) => void;
+}) {
+  return (
+    <label className="flex flex-col gap-1 text-xs text-muted">
+      {label}
+      <select value={value} onChange={(e) => onChange(e.target.value as T)} className={SELECT}>
+        {(Object.entries(options) as [T, string][]).map(([v, text]) => (
+          <option key={v} value={v}>
+            {text}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
 }
 
 const ACTION =
@@ -32,6 +105,8 @@ const ACTION =
 export function MyTrips({ onAsk }: { onAsk: (text: string) => void }) {
   const [trips, setTrips] = useState<TripBooking[] | null>(null);
   const [error, setError] = useState(false);
+  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  const set = (change: Partial<Filters>) => setFilters((f) => ({ ...f, ...change }));
 
   useEffect(() => {
     fetch("/api/trips", { cache: "no-store" })
@@ -49,8 +124,13 @@ export function MyTrips({ onAsk }: { onAsk: (text: string) => void }) {
   const upcoming = items.filter((i) => i.status === "CONFIRMED" && i.upcoming);
   upcoming.sort((a, b) => a.starts_on.localeCompare(b.starts_on)); // soonest first
   const rest = items.filter((i) => !upcoming.includes(i));
-  rest.sort((a, b) => b.starts_on.localeCompare(a.starts_on)); // latest first
   const cities = new Set(upcoming.map((i) => i.city).filter(Boolean));
+  const shown = filterPast(rest, filters);
+  const pastCities = Object.fromEntries([
+    ["all", "All cities"],
+    ...[...new Set(rest.map((i) => i.city).filter((c): c is string => !!c))].sort().map((c) => [c, c]),
+  ]) as Record<string, string>;
+  const filtered = JSON.stringify(filters) !== JSON.stringify(NO_FILTERS);
 
   const actions = (i: TripItem) => (
     <>
@@ -93,13 +173,33 @@ export function MyTrips({ onAsk }: { onAsk: (text: string) => void }) {
             <History aria-hidden className="size-4 text-muted" strokeWidth={1.75} />
             Past and cancelled
           </h2>
-          <ul className="space-y-2">
-            {rest.map((i) => (
-              <li key={i.ref}>
-                <TripRow item={i} open={false} showCity />
-              </li>
-            ))}
-          </ul>
+          <div className="mb-3 flex flex-wrap items-end gap-3">
+            <Picker label="Type" value={filters.kind} options={KINDS} onChange={(kind) => set({ kind })} />
+            <Picker label="Status" value={filters.status} options={STATUSES} onChange={(status) => set({ status })} />
+            <Picker label="City" value={filters.city} options={pastCities} onChange={(city) => set({ city })} />
+            <Picker label="Sort by" value={filters.sort} options={SORTS} onChange={(sort) => set({ sort })} />
+            {filtered && (
+              <button type="button" onClick={() => setFilters(NO_FILTERS)} className={ACTION}>
+                Clear filters
+              </button>
+            )}
+          </div>
+          <p className="mb-3 text-sm text-muted" aria-live="polite">
+            {shown.length === rest.length
+              ? `${rest.length} booking${rest.length === 1 ? "" : "s"}`
+              : `Showing ${shown.length} of ${rest.length} bookings`}
+          </p>
+          {shown.length === 0 ? (
+            <p className="text-sm text-muted">No bookings match these filters.</p>
+          ) : (
+            <ul className="space-y-2">
+              {shown.map((i) => (
+                <li key={i.ref}>
+                  <TripRow item={i} open={false} showCity />
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
       )}
     </div>
