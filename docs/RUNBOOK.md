@@ -74,5 +74,7 @@ SELECT event_id, count(*) FROM notifications GROUP BY 1 HAVING count(*) > 1;    
 - **Admins:** `ADMIN_EMAILS` in both `.env` and `web/.env.local`, comma-separated; restart api and web.
 - **Demo switches** are per admin, one-shot, expire after 10 minutes, and are audited (`GET /admin/audit`).
   Disarm from the panel or wait. They don't exist in live mode.
-- **Scaling the API:** it keeps no in-process state, so add uvicorn workers or containers. Put PgBouncer in front
-  of Postgres first (each process holds up to 10 connections; Postgres allows 100). See docs/LOAD_TEST.md.
+- **Scaling the API:** it keeps no in-process state, so add uvicorn workers (`--workers` in docker-compose.yml, 4 by
+  default) or API containers. Every Python service reaches Postgres through the `pgbouncer` service (transaction
+  pooling, host port 56432), so real Postgres connections stay at most 45 however many processes connect. Keep it
+  that way: no session-level `SET`, `LISTEN` or `pg_advisory_lock` in the code. See docs/LOAD_TEST.md.

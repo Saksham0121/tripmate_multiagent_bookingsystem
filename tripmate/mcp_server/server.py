@@ -27,7 +27,7 @@ from tripmate.orchestrator.nodes.manage import SCOPES, city_of
 from tripmate.shared import agent_auth, geo, resilience
 from tripmate.shared.a2a_client import InputRequired
 from tripmate.shared.config import Settings, UnsafeConfigError, assert_safe_mode, get_settings
-from tripmate.shared.db import open_pool
+from tripmate.shared.db import open_pool, setup_checkpointer
 from tripmate.shared.logs import bind, unbind, user_hash
 from tripmate.shared.schemas import (
     BookingView,
@@ -92,7 +92,7 @@ async def lifespan(_server):
         if not row:
             raise UnsafeConfigError("MCP_USER_ID is not a TripMate user (sign up in the web app first)")
         checkpointer = AsyncPostgresSaver(pool)
-        await checkpointer.setup()
+        await setup_checkpointer(checkpointer)
         agents = directory(pool, issuer=agent_auth.MCP_ISSUER)
         state.update(pool=pool, agents=agents, graph=build_graph(checkpointer, pool, agents),
                      user_id=s.mcp_user_id, email=row["email"])

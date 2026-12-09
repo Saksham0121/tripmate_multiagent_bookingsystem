@@ -27,7 +27,7 @@ from tripmate.orchestrator.nodes.manage import city_of, passengers_of
 from tripmate.shared import metrics, resilience, scenarios
 from tripmate.shared.auth import UserContext, require_admin, verify_internal
 from tripmate.shared.config import UnsafeConfigError, assert_safe_mode, get_settings
-from tripmate.shared.db import open_pool
+from tripmate.shared.db import open_pool, setup_checkpointer
 from tripmate.shared.logs import bind, setup_logging, unbind, user_hash
 from tripmate.shared.schemas import BookingView
 from tripmate.shared.tracing import TracedLangGraphAgent, init_tracing
@@ -53,7 +53,7 @@ async def lifespan(app: FastAPI):
         fixture_providers.install()
     pool = await open_pool()
     checkpointer = AsyncPostgresSaver(pool)
-    await checkpointer.setup()
+    await setup_checkpointer(checkpointer)
     agents = directory(pool)
     graph = build_graph(checkpointer, pool, agents)
     state.update(pool=pool, graph=graph, agents=agents, agent=TracedLangGraphAgent(

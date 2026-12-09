@@ -1,14 +1,15 @@
 # `make up` starts only Postgres + Redis (dev). `docker compose --profile stack up --build --wait` runs everything:
-# API (orchestrator), each of the 7 agents in its own container, and the web app.
+# API (orchestrator, several worker processes), each of the 7 agents in its own container, the web app, and PgBouncer
+# in front of Postgres so the Python services share a few real connections instead of holding up to 10 each.
 x-py: &py
   build: .
   profiles: [stack]
   env_file: .env
   depends_on:
-    postgres: {condition: service_healthy}
+    pgbouncer: {condition: service_healthy}
     redis: {condition: service_healthy}
 x-py-env: &py-env
-  DATABASE_URL: postgresql://tripmate:tripmate@postgres:5432/tripmate
+  DATABASE_URL: postgresql://tripmate:tripmate@pgbouncer:5432/tripmate
   REDIS_URL: redis://redis:6379/0
 x-card-health: &card-health
   interval: 5s
@@ -25,6 +26,28 @@ services:
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U tripmate"]
+      interval: 3s
+      retries: 20
+  # Transaction pooling: safe here because the code keeps no session state (no prepared statements, `prepare_threshold
+  # =None`; only transaction-scoped advisory locks; no SET or LISTEN). Real Postgres connections are capped at
+  # DEFAULT_POOL_SIZE + RESERVE_POOL_SIZE, however many processes connect.
+  pgbouncer:
+    image: edoburu/pgbouncer:v1.26.1-p0
+    profiles: [stack]
+    ports: ["56432:5432"]  # host access, e.g. the load test (docs/LOAD_TEST.md)
+    environment:
+      DB_HOST: postgres
+      DB_USER: tripmate
+      DB_PASSWORD: tripmate  # no DB_NAME: any database on the server (tripmate, tripmate_test for load tests)
+      AUTH_TYPE: scram-sha-256
+      POOL_MODE: transaction
+      MAX_CLIENT_CONN: "1000"
+      DEFAULT_POOL_SIZE: "40"
+      RESERVE_POOL_SIZE: "5"
+    depends_on:
+      postgres: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-p", "5432", "-U", "tripmate"]
       interval: 3s
       retries: 20
   redis:
@@ -101,7 +124,9 @@ services:
 
   api:
     <<: *py
-    command: ["uvicorn", "tripmate.orchestrator.api:app", "--host", "0.0.0.0", "--port", "8765"]
+    # 4 workers: the API keeps no in-process state (checkpoints in Postgres; caches, limits, breakers in Redis; the
+    # sweeper claims rows with SKIP LOCKED), measured ~2x bookings/s over 1 worker (docs/LOAD_TEST.md).
+    command: ["uvicorn", "tripmate.orchestrator.api:app", "--host", "0.0.0.0", "--port", "8765", "--workers", "4"]
     ports: ["8765:8765"]
     environment:
       <<: *py-env

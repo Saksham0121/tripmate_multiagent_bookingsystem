@@ -1,5 +1,8 @@
 """Postgres pool and schema bootstrap for app tables (LangGraph creates its own checkpoint tables)."""
 
+import asyncio
+
+import psycopg
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 
@@ -199,3 +202,16 @@ async def open_pool(pool: AsyncConnectionPool | None = None) -> AsyncConnectionP
         await conn.execute("SELECT pg_advisory_xact_lock(7261001)")
         await conn.execute(SCHEMA)
     return pool
+
+
+async def setup_checkpointer(checkpointer, attempts: int = 5) -> None:
+    """LangGraph's checkpoint migrations. Several API workers start at once and can race on a fresh database (one
+    gets a duplicate migration row); the loser retries after the winner has finished."""
+    for n in range(attempts):
+        try:
+            await checkpointer.setup()
+            return
+        except psycopg.Error:
+            if n == attempts - 1:
+                raise
+            await asyncio.sleep(0.5 * (n + 1))

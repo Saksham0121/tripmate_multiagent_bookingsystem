@@ -77,3 +77,26 @@ p99 after the fix comes from the console summary; that run's JSON was overwritte
 Measured: one 4-worker API container gives ~20 bookings/s on a laptop, so 2 containers (8 workers) with PgBouncer
 cover the peak with headroom. The binding constraints are then the LLM provider's rate limit and the SerpApi
 quota, not TripMate's own services.
+
+## PgBouncer and 4 API workers (2026-12-09)
+
+What was done (item 4 above): the stack now runs PgBouncer (`edoburu/pgbouncer:v1.26.1-p0`, transaction pooling, up
+to 40 + 5 real connections) in front of Postgres for every Python service, and the API with 4 uvicorn workers.
+Four indexes were added for the payment queries (by booking key, by user, refunds by payment, the sweeper's poll).
+Several workers starting on a fresh database raced on LangGraph's checkpoint migrations (3 of 4 crashed with a
+duplicate key, every time, in a scratch test); `setup_checkpointer` now retries, and all 4 start.
+
+Same profile as above (fixtures, so no SerpApi or LLM calls), 500 users, package bookings, one laptop:
+
+| Run | Bookings/s | p50 | p95 | Real PG connections | Failed |
+|---|---|---|---|---|---|
+| 4 workers, direct to Postgres | 20.2 | 12.3 s | 17.5 s | ~42 | 0 |
+| 4 workers, via PgBouncer | 17.6 | 15.0 s | 21.5 s | 41 | 0 |
+| 8 workers, via PgBouncer | 18.8 | 14.4 s | 21.7 s | 42 | 0 |
+
+**Reading it:** on one laptop throughput stays at ~18–20 bookings/s whatever the setup, because the 10 cores are
+shared by the load generator, the API workers, Postgres and Docker; PgBouncer's extra hop costs ~10–15% there. What
+PgBouncer changes is the connection count: it stays at ~41 with 4 or 8 workers (direct, 8 workers plus the 7 agents
+would need ~150 against Postgres's 100). So the stack can now add workers or API containers on more machines, which
+is where the throughput gain comes from. (The direct run's sampler showed 82 because PgBouncer's idle pool from the
+previous run was still connected; the API's own share was ~42, as in the first run.)
