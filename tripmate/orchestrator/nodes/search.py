@@ -13,11 +13,13 @@ from tripmate.orchestrator.nodes.common import (
     ITEM,
     MAX_OPTIONS,
     done,
+    flight_extras,
     item_label,
     offer_line,
     offer_of,
     request_of,
     search_items,
+    usual_price_line,
 )
 from tripmate.orchestrator.ranking import (
     apply_policy_flights,
@@ -32,7 +34,7 @@ from tripmate.orchestrator.ranking import (
 )
 from tripmate.orchestrator.state import TripState
 from tripmate.shared.a2a_client import InputRequired
-from tripmate.shared.schemas import FlightItem, Money, PreferenceHints
+from tripmate.shared.schemas import FlightItem, FlightOffer, Money, PreferenceHints
 from tripmate.shared.serpapi_client import SearchError
 
 log = logging.getLogger(__name__)
@@ -273,8 +275,10 @@ def _results_text(state: TripState) -> str:
     sections = []
     for item in req.items:
         offers = ranked.get(item.item_id, [])[:MAX_OPTIONS]
-        lines = [f"{n}. {offer_line(o)}" for n, o in enumerate(offers, 1)]
-        sections.append(f"**{item_label(item)}**\n\n" + "\n".join(lines))
+        lines = [f"{n}. {offer_line(o)}" + (f" ({x})" if isinstance(o, FlightOffer) and (x := flight_extras(o)) else "")
+                 for n, o in enumerate(offers, 1)]
+        usual = usual_price_line(offers)
+        sections.append(f"**{item_label(item)}**\n\n" + (f"{usual}\n\n" if usual else "") + "\n".join(lines))
     return "Here are the best options:\n\n" + "\n\n".join(sections)
 
 

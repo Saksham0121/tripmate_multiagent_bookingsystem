@@ -12,6 +12,13 @@ type FlightOffer = {
   stops: number;
   duration_min: number;
   price: Money;
+  // Google Flights extras (absent in options saved before they were added)
+  legroom?: string | null;
+  often_delayed?: boolean;
+  co2_kg?: number | null;
+  co2_vs_typical_pct?: number | null;
+  typical_low?: Money | null;
+  typical_high?: Money | null;
 };
 type HotelOffer = {
   offer_id: string;
@@ -57,8 +64,44 @@ export const inr = (m: Money) =>
 const hhmm = (iso: string) => iso.slice(11, 16);
 const dur = (min: number) => `${Math.floor(min / 60)}h ${min % 60}m`;
 const isFlight = (o: FlightOffer | HotelOffer): o is FlightOffer => "flight_numbers" in o;
+// Per-person fare against the route's usual range (Google price insights).
+const priceLevel = (o: FlightOffer) =>
+  !o.typical_low || !o.typical_high
+    ? null
+    : o.price.amount_minor < o.typical_low.amount_minor
+      ? "low"
+      : o.price.amount_minor > o.typical_high.amount_minor
+        ? "high"
+        : "typical";
+const LEVEL = {
+  low: { text: "Low price", tone: "text-emerald-700 dark:text-emerald-400" },
+  typical: { text: "Typical price", tone: "text-zinc-600 dark:text-zinc-400" },
+  high: { text: "High price", tone: "text-amber-700 dark:text-amber-400" },
+} as const;
+const usualRange = (options: (FlightOffer | HotelOffer)[]) => {
+  const o = options.find((x): x is FlightOffer => isFlight(x) && !!x.typical_low && !!x.typical_high);
+  return o ? `Usual price for this route and date: ${inr(o.typical_low!)}–${inr(o.typical_high!)} per person` : null;
+};
 const priceOf = (o: FlightOffer | HotelOffer, pax: number) =>
   isFlight(o) ? o.price.amount_minor * pax : o.total.amount_minor;
+
+function FlightExtras({ o }: { o: FlightOffer }) {
+  const pct = o.co2_vs_typical_pct;
+  const parts = [
+    o.legroom ? `${o.legroom} legroom` : null,
+    o.co2_kg != null
+      ? `${o.co2_kg} kg CO₂${pct ? ` (${Math.abs(pct)}% ${pct < 0 ? "below" : "above"} typical)` : ""}`
+      : null,
+  ].filter(Boolean);
+  if (!o.often_delayed && parts.length === 0) return null;
+  return (
+    <span className="block text-xs text-zinc-500">
+      {o.often_delayed && <span className="text-amber-700 dark:text-amber-400">Often delayed 30+ min</span>}
+      {o.often_delayed && parts.length > 0 && " · "}
+      {parts.join(" · ")}
+    </span>
+  );
+}
 
 function OptionBody({ o }: { o: FlightOffer | HotelOffer }) {
   if (isFlight(o)) {
@@ -71,6 +114,7 @@ function OptionBody({ o }: { o: FlightOffer | HotelOffer }) {
           {hhmm(o.departs_at)} → {hhmm(o.arrives_at)} · {dur(o.duration_min)} ·{" "}
           {o.stops === 0 ? "non-stop" : `${o.stops} stop${o.stops > 1 ? "s" : ""}`}
         </span>
+        <FlightExtras o={o} />
       </>
     );
   }
@@ -158,6 +202,7 @@ export function ApprovalCard({
       {payload.items.map((item) => (
         <fieldset key={item.item_id} className="mb-4 space-y-2" disabled={sent}>
           <legend className="mb-1 text-sm font-semibold">{item.label}</legend>
+          {usualRange(item.options) && <p className="text-xs text-zinc-500">{usualRange(item.options)}</p>}
           {item.budget?.status === "over" && item.budget.gap && item.item_budget && (
             <p className="rounded bg-amber-50 p-2 text-sm text-amber-900">
               Every option is over your {inr(item.item_budget)} budget; the cheapest is {inr(item.budget.gap)} over.
@@ -188,6 +233,9 @@ export function ApprovalCard({
                   <span className="block font-semibold tabular-nums">
                     {inr({ amount_minor: priceOf(o, payload.passengers), currency: "INR" })}
                   </span>
+                  {isFlight(o) && priceLevel(o) && (
+                    <span className={`block text-xs ${LEVEL[priceLevel(o)!].tone}`}>{LEVEL[priceLevel(o)!].text}</span>
+                  )}
                   {over && <span className="block text-xs text-amber-700">over budget</span>}
                   {change?.quotes[o.offer_id] && (
                     <span className="block text-xs text-zinc-600 dark:text-zinc-400">

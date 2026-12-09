@@ -32,6 +32,7 @@ from tripmate.shared.logs import bind, unbind, user_hash
 from tripmate.shared.schemas import (
     BookingView,
     FlightItem,
+    FlightOffer,
     HotelItem,
     Money,
     Preference,
@@ -161,8 +162,9 @@ def paise(rupees: int | None) -> Money | None:
 
 def flight_view(o: dict) -> dict[str, Any]:
     keep = ("offer_id", "airline", "airline_iata", "flight_numbers", "origin", "destination", "departs_at",
-            "arrives_at", "stops", "duration_min", "price")
-    return {k: o.get(k) for k in keep}
+            "arrives_at", "stops", "duration_min", "price", "legroom", "often_delayed", "co2_kg", "co2_vs_typical_pct",
+            "typical_low", "typical_high")
+    return {**{k: o.get(k) for k in keep}, "price_level": FlightOffer.model_validate(o).price_level()}
 
 
 def hotel_view(o: dict) -> dict[str, Any]:

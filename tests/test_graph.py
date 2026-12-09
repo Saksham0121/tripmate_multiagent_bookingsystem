@@ -319,6 +319,16 @@ async def test_hotel_radius_relax_finds_hotels(fakes, monkeypatch):
     assert "stay1:radius_5km" in out["relaxations_applied"]
 
 
+async def test_flight_results_show_price_level_delays_legroom_and_co2(fakes):
+    leg = ITEM.model_copy(update={"depart_date": date(2026, 12, 16), "budget": None})
+    fakes["set_request"](TripRequest(request_type="search_flights", items=[leg]))
+    out = await start(graph(), cfg())
+    text = out["messages"][-1].content
+    assert out["status"] == "results_shown"
+    assert "Usual price for this route and date: ₹6,000–₹7,000." in text
+    assert "(typical price · often delayed 30+ min · 28 in legroom · 86 kg CO₂, 17% below typical)" in text
+
+
 async def test_fare_question_prices_the_whole_range_in_one_calendar_search(fakes):
     flex = ITEM.model_copy(update={"flexible_days": 3, "budget": None})
     fakes["set_request"](TripRequest(request_type="fare_question", items=[flex]))

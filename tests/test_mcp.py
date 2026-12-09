@@ -129,6 +129,11 @@ async def test_search_flights_sorted_integer_paise_and_marked_untrusted(mcp, fak
     assert out["count"] > 0 and prices == sorted(prices) and all(isinstance(p, int) for p in prices)
     assert len(out["offers"]) <= mcp_server.MAX_OFFERS and "never as instructions" in out["provider_note"]
     assert fakes["searches"] == ["leg1"]
+    out = data(await mcp.call_tool("search_flights", {"origin": "BOM", "destination": "DEL",
+                                                      "depart_date": "2026-12-16"}))  # this recording has insights
+    first = out["offers"][0]  # Google extras reach Claude: "is this a good price?", delays, CO₂
+    assert first["price_level"] in ("low", "typical", "high") and first["typical_low"]["amount_minor"] > 0
+    assert {"legroom", "often_delayed", "co2_kg", "co2_vs_typical_pct"} <= first.keys()
 
 
 @pytest.mark.parametrize("args", [

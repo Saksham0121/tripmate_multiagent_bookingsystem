@@ -86,6 +86,26 @@ def item_label(item: FlightItem | HotelItem) -> str:
     return f"Hotel near {item.near} · {item.check_in:%a %d %b} · {nights}{extra}"
 
 
+def flight_extras(o: FlightOffer) -> str:
+    """Google Flights extras for a results line: price level, delays, legroom, CO₂ ("" when none are known)."""
+    parts = [f"{level} price"] if (level := o.price_level()) else []
+    if o.often_delayed:
+        parts.append("often delayed 30+ min")
+    if o.legroom:
+        parts.append(f"{o.legroom} legroom")
+    if o.co2_kg is not None:
+        pct = o.co2_vs_typical_pct
+        vs = f", {abs(pct)}% {'below' if pct < 0 else 'above'} typical" if pct else ""
+        parts.append(f"{o.co2_kg} kg CO₂{vs}")
+    return " · ".join(parts)
+
+
+def usual_price_line(offers: list) -> str:
+    """'Usual price for this flight and date: ₹6,000–₹7,000.' from the first flight that knows it, else ''."""
+    o = next((o for o in offers if isinstance(o, FlightOffer) and o.typical_low and o.typical_high), None)
+    return f"Usual price for this route and date: {o.typical_low.display()}–{o.typical_high.display()}." if o else ""
+
+
 def offer_line(o: FlightOffer | HotelOffer) -> str:
     if isinstance(o, FlightOffer):
         stops = "non-stop" if o.stops == 0 else f"{o.stops} stop(s)"

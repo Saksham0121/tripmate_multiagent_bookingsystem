@@ -28,13 +28,21 @@ def _ts(s: str) -> datetime:
     return datetime.strptime(s, "%Y-%m-%d %H:%M")
 
 
+def _typical(raw: dict) -> tuple[Money | None, Money | None]:
+    r = (raw.get("price_insights") or {}).get("typical_price_range")
+    ok = isinstance(r, list) and len(r) == 2 and all(isinstance(x, int) for x in r) and r[0] <= r[1]
+    return (Money.from_rupees(r[0]), Money.from_rupees(r[1])) if ok else (None, None)
+
+
 def parse_flights(raw: dict, item: FlightItem) -> list[FlightOffer]:
     offers = []
+    typical_low, typical_high = _typical(raw)
     for opt in raw.get("best_flights", []) + raw.get("other_flights", []):
         segs = opt.get("flights") or []
         if not segs or not isinstance(opt.get("price"), int):
             continue  # options without a price can't be booked or compared
         numbers = [s["flight_number"] for s in segs]
+        co2 = opt.get("carbon_emissions") or {}
         key = f"{segs[0]['departure_airport']['time']}|{','.join(numbers)}|{opt['price']}"
         offers.append(FlightOffer(
             offer_id="srp_" + hashlib.sha1(key.encode()).hexdigest()[:16],
@@ -50,6 +58,11 @@ def parse_flights(raw: dict, item: FlightItem) -> list[FlightOffer]:
             price=Money.from_rupees(opt["price"]),
             origin=segs[0]["departure_airport"].get("id"),
             destination=segs[-1]["arrival_airport"].get("id"),
+            legroom=segs[0].get("legroom") if isinstance(segs[0].get("legroom"), str) else None,
+            often_delayed=any(s.get("often_delayed_by_over_30_min") is True for s in segs),
+            co2_kg=round(co2["this_flight"] / 1000) if isinstance(co2.get("this_flight"), int) else None,
+            co2_vs_typical_pct=co2.get("difference_percent") if isinstance(co2.get("difference_percent"), int) else None,
+            typical_low=typical_low, typical_high=typical_high,
         ))
     return offers
 

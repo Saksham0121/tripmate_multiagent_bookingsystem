@@ -152,3 +152,17 @@ class FlightOffer(BaseModel):
     price: Money
     origin: str | None = None       # IATA; None in snapshots saved before P2.8
     destination: str | None = None
+    # Google Flights extras (None/False in snapshots saved before they were added)
+    legroom: str | None = None             # e.g. "28 in" (first segment)
+    often_delayed: bool = False            # a segment is often delayed by over 30 min
+    co2_kg: int | None = None
+    co2_vs_typical_pct: int | None = None  # e.g. -17: 17% below typical for this route
+    typical_low: Money | None = None       # the route's usual price range for that date (Google price insights)
+    typical_high: Money | None = None
+
+    def price_level(self) -> str | None:
+        """'low' / 'typical' / 'high' against the route's usual range."""
+        if not (self.typical_low and self.typical_high):
+            return None
+        a = self.price.amount_minor
+        return "low" if a < self.typical_low.amount_minor else "high" if a > self.typical_high.amount_minor else "typical"

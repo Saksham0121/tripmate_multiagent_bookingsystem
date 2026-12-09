@@ -93,3 +93,21 @@ def test_calendar_airlines_follow_preference_within_policy():
     assert _calendar_airlines(ITEM.model_copy(update={"preferred_airlines": []}), rules) == ["6E", "AI"]
     assert _calendar_airlines(ITEM.model_copy(update={"preferred_airlines": ["AI"]}), rules) == ["AI"]
     assert _calendar_airlines(ITEM.model_copy(update={"preferred_airlines": ["QP"]}), rules) == ["6E", "AI"]
+
+
+def test_google_extras_parsed_and_price_level():
+    raw = json.loads((Path(__file__).parent / "fixtures/serpapi/flights_bom_del_2026-12-16.json").read_text())
+    o = serpapi.parse_flights(raw, ITEM)[0]
+    assert (o.legroom, o.often_delayed, o.co2_kg, o.co2_vs_typical_pct) == ("28 in", True, 86, -17)
+    assert (o.typical_low, o.typical_high) == (Money.from_rupees(6000), Money.from_rupees(7000))
+    at = (lambda rupees: o.model_copy(update={"price": Money.from_rupees(rupees)}).price_level())
+    assert (at(5999), at(6000), at(7000), at(7001)) == ("low", "typical", "typical", "high")
+    # missing or malformed extras: the offer still parses, with nothing made up
+    bare = {**raw, "price_insights": {"typical_price_range": [7000, 6000]}}
+    for opt in bare["best_flights"]:
+        opt["carbon_emissions"] = {"this_flight": "86 kg"}
+        for seg in opt["flights"]:
+            seg.pop("legroom", None)
+            seg.pop("often_delayed_by_over_30_min", None)
+    b = serpapi.parse_flights(bare, ITEM)[0]
+    assert (b.legroom, b.often_delayed, b.co2_kg, b.typical_low, b.price_level()) == (None, False, None, None, None)
