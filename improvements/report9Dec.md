@@ -2,6 +2,40 @@
 
 Continues [report8dec.md](report8dec.md). Newest first.
 
+## New: add to calendar, cheapest day to fly, and price insights on flights
+
+### Add to calendar
+- Every upcoming booking in My Trips has an **"Add to calendar"** button, and the Upcoming section has **"Add all N to calendar"**. A new booking's receipt in chat has an "Add to calendar" button too.
+- It downloads a standard calendar file (.ics) that Google Calendar, Apple Calendar and Outlook can import.
+- Flights appear at their departure and landing times; hotels appear as all-day events from check-in to check-out.
+- Each event notes that it is a demo booking, not a real ticket.
+
+### Cheapest day to fly
+- Ask "Which day is cheapest to fly from Mumbai to Delhi between 14 and 20 December?" and TripMate lists the lowest fare for each day, marks the cheapest days, and suggests "show flights on 14 Dec".
+- **One search covers up to a week either side** (Google Flights' price calendar). Before, each date cost a full search and only 2 days either side were compared.
+- The company policy still applies: only approved airlines count, and dates too soon to book are left out.
+- If the price calendar fails, TripMate falls back to the old date-by-date comparison.
+- Follow-ups work: "show flights on 16 Dec" searches that route on that day.
+
+### Is this a good price? Price insights on every flight
+- Flight results now show **"Usual price for this route and date: ₹6,000–₹7,000"**.
+- Each option is labelled **low, typical or high price** against that range.
+- Each option also shows:
+  - **"Often delayed 30+ min"** when Google flags it;
+  - the **legroom**;
+  - **CO₂** (e.g. "92 kg CO₂, 19% below typical").
+- This data came with every search already, so it costs nothing extra. It shows in the chat text, the booking card and Claude's `search_flights` tool.
+
+### Checks
+- 427 automated tests and 134 database tests passed, along with 12 live AI routing tests. Lint and type checks clean.
+- In the browser on the rebuilt app:
+  - the cheapest-day question gave live prices for 7 days from one search;
+  - the follow-up showed 5 flights with labels, delays, legroom and CO₂;
+  - the booking card showed the same (left unapproved);
+  - "Add all 12 to calendar" produced 12 correct events.
+- SerpApi use: 3 searches in total.
+- Not checked: the receipt's calendar button on a brand-new booking (it uses the same code), and opening the file in a calendar app.
+
 ## Update: filters moved to the top of My Trips
 
 - **Fixed: the Type dropdown's blue focus ring was cut off on its left edge.** My Trips scrolls inside its own box, which hid anything drawn past its edge. The box now has 6px of padding, offset by a negative margin so nothing moves, and the full ring shows. Checked in the browser.

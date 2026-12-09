@@ -5,7 +5,7 @@
 
 **Current phase:** Phase 4 🔨 in progress ([docs/plans/phase-4.md](docs/plans/phase-4.md)): P4.1–P4.8 done, P4.9 docs written (rehearsal + full Docker/web fresh-clone check left), P4.10 blocked. **Phase 5 (MCP server, v2) 🔨** on branch `phase-5` (from `phase-4`): built and tested, browser check of the web hand-off left ([docs/plans/mcp-server.md](docs/plans/mcp-server.md))
 **Mode:** demo (no real bookings, no real money)
-**Last updated:** 2026-12-09 (session 20, a minimal MCP host `scripts/host.py` with a web UI)
+**Last updated:** 2026-12-09 (session 21, add to calendar, cheapest day via the price calendar, price insights on flights)
 
 ---
 
@@ -219,6 +219,9 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 | 2026-12-08 | Claude's money tools read through the booking agent with `bookings.read`, not raw SQL and not `payments.read` | Fixed per-user queries only; the MCP issuer keeps least privilege |
 | 2026-12-08 | "Confirmed" bookings in a list mean confirmed and not yet travelled; "all" = confirmed + cancelled + changed | Owner's definition; a failed or unpaid attempt was never a booking |
 | 2026-12-08 | Flight and hotel are related by a shared payment (package) or same date + destination city; no new trip table | The link already exists in `payment_keys`; a separate trip id would need a migration for no extra behaviour |
+| 2026-12-09 | Fare questions use the Google Flights price calendar (1 search per route, ±7 days), falling back to per-date searches (±2) | Cheaper on quota and wider; the old path stays for resilience |
+| 2026-12-09 | Price level is computed per offer against Google's typical range, not taken from Google's single `price_level` | Google's level describes only the cheapest fare; per-offer labels are correct for every option |
+| 2026-12-09 | Calendar files are built in the browser from the booking records; no server endpoint | The data is already on the page; no new API surface |
 | 2026-12-09 | "Partly booked" is derived from the ledger (failed sibling, no `:alt` replacement, no cancel-all refund); My Trips filters run in the browser | No new column or migration; the list is at most 100 rows, so client-side filtering needs no new API |
 | 2026-12-07 | A provider "hasn't returned any results" answer is an empty result, not a `SearchError` | Users were told search was down when a route just had no flights |
 
@@ -241,6 +244,33 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 ---
 
 ## Session log
+
+### 2026-12-09 (session 21): add to calendar, cheapest day to fly, price insights on flights
+**Done (owner picked ideas 3, 6 and 1 from the feature research):**
+- **Add to calendar (.ics):** `web/lib/ics.ts` builds an iCalendar file in the browser from the booking records. Flights are timed events: times are taken as India time and stored in UTC, the same shortcut as the booking snapshot. Hotels are all-day events from check-in to the check-out day. Text is escaped and lines folded to RFC 5545, and every event says it is a demo booking. Buttons: "Add to calendar" on each upcoming booking, "Add all N to calendar" on Upcoming, and "Add to calendar" on a booking receipt in chat.
+- **Cheapest day to fly:** new flight-agent skill `price_calendar` (SerpApi `google_flights_calendar`, one search for a date range; stops, time window, cabin and airlines passed through). New graph node `fare_calendar` handles every `fare_question`:
+  - range = depart_date ± flexible_days, starting no earlier than today plus the policy's minimum days ahead;
+  - only the policy's approved airlines are counted (the user's preferred ones if they are approved);
+  - lowest fare per day, the cheapest days, and a hint to "show flights on <day>";
+  - prices kept in state (`fare_calendar`), so the reply-values guard can trace every ₹.
+  If the calendar fails, the old one-search-per-date comparison runs, capped at ±2 days. Router: `flexible_days` default 3, max 7 (was 1 and 2). A span ("between 14 and 20 Dec") is its middle day ± half. Named dates compare just their gap. After a fare answer, "show flights on 16 Dec" keeps the route.
+- **Price insights on flights:** `parse_flights` now keeps fields every search already returned:
+  - legroom;
+  - often delayed by 30+ min;
+  - CO₂ in kg and % against typical;
+  - the route's usual price range (`price_insights.typical_price_range`).
+  `FlightOffer.price_level()` gives low, typical or high against that range. Chat results show a "Usual price for this route and date" line and the extras per option. The approval card shows the price label, an amber delay warning, legroom and CO₂. MCP `search_flights` returns the fields plus `price_level`. All fields are optional, so older saved offers still load.
+- **Tests:**
+  - new: .ics self-check (Node, scratch); `test_calendar_params_and_parse`, `test_calendar_airlines_follow_preference_within_policy`, `test_google_extras_parsed_and_price_level` (including malformed extras); graph tests for one calendar search, the fallback (±5 asked → ±2 searched) and results text with extras; MCP extras; live router tests for a span, named dates and the follow-up;
+  - the two old per-date graph tests now run the fallback path;
+  - offline 427 passed, db 134 passed, live router 12/12; ruff, tsc and eslint clean.
+- **Browser (Alice, rebuilt stack):**
+  - "Which day is cheapest to fly from Mumbai to Delhi between 14 and 20 December?" gave 7 days with live prices and three cheapest days (one real calendar search);
+  - "show flights on 16 Dec" gave 5 options with usual price ₹6,000–₹7,000, labels, delays, legroom and CO₂;
+  - the booking card showed the same (left unapproved, nothing booked);
+  - "Add all 12 to calendar" produced 12 events matching the upcoming refs, and one booking's file had the right dates. The files were captured in the page, not downloaded.
+- **Not checked:** the receipt's "Add to calendar" button in a live booking (that needs a new booking); it uses the same code as My Trips. Opening the .ics in a calendar app.
+- **SerpApi:** 1 search to record `calendar_bom_del_2026-12-12_2026-12-20.json`, 1 live calendar search, 1 live flight search.
 
 ### 2026-12-09 (session 20): a minimal MCP host for TripMate
 **Done (owner request: "make an IDE or MCP host like Claude Code to run my tripmate"):**
