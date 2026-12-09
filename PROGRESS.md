@@ -5,7 +5,7 @@
 
 **Current phase:** Phase 4 🔨 in progress ([docs/plans/phase-4.md](docs/plans/phase-4.md)): P4.1–P4.8 done, P4.9 docs written (rehearsal + full Docker/web fresh-clone check left), P4.10 blocked. **Phase 5 (MCP server, v2) 🔨** on branch `phase-5` (from `phase-4`): built and tested, browser check of the web hand-off left ([docs/plans/mcp-server.md](docs/plans/mcp-server.md))
 **Mode:** demo (no real bookings, no real money)
-**Last updated:** 2026-12-09 (session 19, filters and sorting for past and cancelled trips in My Trips)
+**Last updated:** 2026-12-09 (session 20, a minimal MCP host `scripts/host.py`)
 
 ---
 
@@ -129,6 +129,7 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 
 | Date | Decision | Why |
 |---|---|---|
+| 2026-12-09 | `scripts/host.py`: our own terminal MCP host (Groq, then Gemini) for the MCP server | Owner wanted their own "Claude Code-like" host; ~100 lines on the `mcp` client SDK instead of an IDE or a framework |
 | 2026-12-07 | Phase 5: MCP server over stdio for the owner only (`MCP_USER_ID`), no OAuth | Owner: "only me, locally"; remote access stays a later upgrade (plan §11) |
 | 2026-12-07 | MCP planning tools never resume an interrupt; the web app re-runs the request from a `?ask=` link | Keeps every money step in the web app; CopilotKit v2 can't reliably open another thread's pending interrupt |
 | 2026-12-07 | Agents accept a second token issuer `tripmate-mcp` only for read/memory scopes | Least privilege for an outside LLM client (RULES.md #13, #19) |
@@ -239,6 +240,14 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 ---
 
 ## Session log
+
+### 2026-12-09 (session 20): a minimal MCP host for TripMate
+**Done (owner request: "make an IDE or MCP host like Claude Code to run my tripmate"):**
+- `scripts/host.py` is a terminal chat. It starts `python -m tripmate.mcp_server` over stdio with the `mcp` client SDK, lists the 15 tools and gives them to the LLM. Then it runs the agent loop: run each tool call, send the result back, stop when the model answers in text (at most 10 tool rounds a message). Tools marked read-only run straight away; any other tool (`save_preference`, `forget_preference`, `plan_trip`, ...) asks `allow? [y/N]`. Server logs go to `mcp_host.log` (git-ignored). Run it with `uv run python scripts/host.py` after `make up`.
+- It uses Groq (`llm_primary_model`), then Gemini (`llm_fallback_model`), like `shared/llm.py`. Each tool result is cut to 6000 chars because `list_trips` returns ~31k chars and Groq's free tier allows 8k tokens a minute. An LLM error ends the turn with a message, not a crash.
+- Two fallback bugs found and fixed: (1) Groq's gpt-oss adds a `reasoning` field that Gemini rejects with a 400, so only role/content/tool_calls are kept; (2) Gemini 3 rejects tool calls without a `thought_signature`, so ones Groq made get Google's documented placeholder `skip_thought_signature_validator` when sent to Gemini.
+- **Tested live** (Postgres/Redis via `make up`, real Groq + Gemini, fixtures for flights): list trips, search BOM→DEL 15 Dec (top 3), save "I prefer aisle seats" after approving it (Gemini took over in the middle of the turn), and list preferences shows it (memory id 23). Gemini-only run with a bad Groq key also worked. ruff clean. No unit test: it is a thin interactive script, covered by this live run.
+- **Left:** the test preference (memory 23, "I prefer aisle seats") is still on the MCP user's account.
 
 ### 2026-12-09 (session 19): filter and sort past and cancelled trips
 **Done (owner request: filters in the past trips section for flights/hotels, confirmed/cancelled/partly booked, by city, plus sorting):**
