@@ -2,6 +2,8 @@
 
 Continues [report8dec.md](report8dec.md). The changes worth recording, newest first.
 
+- **Ready to scale out.** All database traffic now goes through PgBouncer, a connection pooler, and the API runs 4 worker processes instead of 1. Postgres sees at most about 45 real connections however many processes are added, so more workers or servers fit under its 100-connection limit. Four missing indexes were added for payment and refund lookups, which used to read whole tables. A startup crash was also fixed: several workers starting on a new database collided on the conversation-store setup (3 of 4 crashed in a test). Load test with recorded data (no SerpApi or AI calls): 500 bookings with no failures. Throughput on one laptop stays at about 18–20 bookings a second because the machine's CPU is the limit; the gain comes from adding machines.
+
 - **Every flight shows whether it's a good price.** Results show the route's usual price range (e.g. "₹6,000–₹7,000") and label each option as a low, typical or high price. Each option also shows "often delayed 30+ min", legroom and CO₂. This data came with every search already, so it costs nothing extra. It appears in the chat, the booking card and Claude's flight search tool.
 
 - **Cheapest day to fly in one search.** "Which day is cheapest to fly Mumbai to Delhi between 14 and 20 Dec?" lists the lowest fare for each day and marks the cheapest. One search now covers up to a week either side; before, every date cost a full search and only 2 days either side were compared. The company travel policy still applies (approved airlines only, no dates too soon to book). If the price calendar fails, the old date-by-date comparison runs. "Show flights on 16 Dec" works as a follow-up.

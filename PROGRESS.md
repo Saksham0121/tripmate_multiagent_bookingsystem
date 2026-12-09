@@ -5,7 +5,7 @@
 
 **Current phase:** Phase 4 🔨 in progress ([docs/plans/phase-4.md](docs/plans/phase-4.md)): P4.1–P4.8 done, P4.9 docs written (rehearsal + full Docker/web fresh-clone check left), P4.10 blocked. **Phase 5 (MCP server, v2) 🔨** on branch `phase-5` (from `phase-4`): built and tested, browser check of the web hand-off left ([docs/plans/mcp-server.md](docs/plans/mcp-server.md))
 **Mode:** demo (no real bookings, no real money)
-**Last updated:** 2026-12-09 (session 21, add to calendar, cheapest day via the price calendar, price insights on flights)
+**Last updated:** 2026-12-09 (session 22, payment indexes, PgBouncer and 4 API workers)
 
 ---
 
@@ -219,6 +219,8 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 | 2026-12-08 | Claude's money tools read through the booking agent with `bookings.read`, not raw SQL and not `payments.read` | Fixed per-user queries only; the MCP issuer keeps least privilege |
 | 2026-12-08 | "Confirmed" bookings in a list mean confirmed and not yet travelled; "all" = confirmed + cancelled + changed | Owner's definition; a failed or unpaid attempt was never a booking |
 | 2026-12-08 | Flight and hotel are related by a shared payment (package) or same date + destination city; no new trip table | The link already exists in `payment_keys`; a separate trip id would need a migration for no extra behaviour |
+| 2026-12-09 | PgBouncer (transaction pooling) in front of Postgres for all Python services; API at 4 workers | Real connections stay ≤45 however many processes connect; the code keeps no session state, so transaction mode is safe |
+| 2026-12-09 | LangGraph checkpoint setup retries on startup | Several workers on a fresh database raced on the migration rows (3 of 4 crashed in a test) |
 | 2026-12-09 | Fare questions use the Google Flights price calendar (1 search per route, ±7 days), falling back to per-date searches (±2) | Cheaper on quota and wider; the old path stays for resilience |
 | 2026-12-09 | Price level is computed per offer against Google's typical range, not taken from Google's single `price_level` | Google's level describes only the cheapest fare; per-offer labels are correct for every option |
 | 2026-12-09 | Calendar files are built in the browser from the booking records; no server endpoint | The data is already on the page; no new API surface |
@@ -244,6 +246,16 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 ---
 
 ## Session log
+
+### 2026-12-09 (session 22): scaling: payment indexes, PgBouncer, 4 API workers
+**Done (owner picked items 3 and 2 of the scaling suggestions):**
+- **Indexes** (in the `db.py` schema bootstrap, applied at the next start): `payments (booking_key)`, `payments (user_id, created_at DESC)`, `refunds (payment_id)`, and a partial `payments (updated_at)` index for the sweeper's poll of captured payments in progress. New db tests check that each hot query (including the sweeper's `CLAIM`) can use its index.
+- **PgBouncer** service (`edoburu/pgbouncer:v1.26.1-p0`, transaction pooling, 40 + 5 real connections, host port 56432, no DB_NAME so any database is forwarded). Every Python service connects through it; the web app (Better Auth) stays direct. This is safe in transaction mode: no prepared statements (`prepare_threshold=None`), only `pg_advisory_xact_lock`, and no `SET` or `LISTEN`.
+- **API runs 4 uvicorn workers** in compose (was 1).
+- **Found and fixed:** on a fresh database, 4 workers running LangGraph's `checkpointer.setup()` at once crashed 3 of 4 with UniqueViolation (scratch test against a new database, 3 tries, every time). New `db.setup_checkpointer` retries with a short back-off (API and MCP server). In the same scratch test all 4 succeed, and an offline test covers the retry.
+- **Checks:** offline 434 passed, db 138 passed, ruff clean. Stack rebuilt: all 12 containers healthy, 4 API worker processes, the indexes present in the live database, and Postgres sees 4 pooled connections at idle. In the browser as Alice: "list all my hotel bookings" (6 hotels, as before) and `/api/trips` (16) through PgBouncer.
+- **Load test** (fixtures: 0 SerpApi/Groq/Gemini calls, confirmed in the server logs; 500 users on `tripmate_test`): direct 4 workers 20.2 bookings/s; PgBouncer 4 workers 17.6/s; PgBouncer 8 workers 18.8/s; 0 failures. Real connections ~41–42 in each. Throughput is CPU-bound on one laptop. PgBouncer's gain is headroom: connections don't grow with workers, so more workers or containers fit under Postgres's 100. Details in docs/LOAD_TEST.md.
+- **Not done:** item 1 (handle simple messages without the LLM) and checkpoint pruning (item 4).
 
 ### 2026-12-09 (session 21): add to calendar, cheapest day to fly, price insights on flights
 **Done (owner picked ideas 3, 6 and 1 from the feature research):**
