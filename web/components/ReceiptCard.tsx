@@ -1,9 +1,10 @@
 "use client";
 
 import { CopilotChatAssistantMessage } from "@copilotkit/react-core/v2";
-import { BedDouble, ChevronDown, CircleCheck, CircleX, Luggage, MapPin, Plane, TriangleAlert } from "lucide-react";
+import { BedDouble, CalendarPlus, ChevronDown, CircleCheck, CircleX, Luggage, MapPin, Plane, TriangleAlert } from "lucide-react";
 import type { ComponentProps } from "react";
 import { inr } from "@/components/ApprovalCard";
+import { downloadCalendar } from "@/lib/ics";
 
 type Money = { amount_minor: number; currency: string };
 type Status = "CONFIRMED" | "CANCELLED" | "FAILED" | "NOT_BOOKED" | "CHANGED" | "PENDING";
@@ -326,6 +327,7 @@ export function ReceiptCard({ receipt }: { receipt: Receipt }) {
     ? `${receipt.reason ?? ""} We didn't hear back, so the trip was cancelled.`.trim()
     : (receipt.reason ?? null);
   const feeShown = receipt.fee && receipt.fee.amount_minor > 0;
+  const booked = receipt.items.filter((i) => i.status === "CONFIRMED" && i.ref);
   return (
     <section
       aria-label={head.title}
@@ -357,6 +359,21 @@ export function ReceiptCard({ receipt }: { receipt: Receipt }) {
         <p className="mt-2 text-xs text-muted">The refund goes back to the original payment method.</p>
       )}
       {receipt.note && <p className="mt-2 text-sm text-amber-700 dark:text-amber-400">{receipt.note}</p>}
+      {booked.length > 0 && (
+        <button
+          type="button"
+          onClick={() =>
+            downloadCalendar(
+              booked.map((i) => ({ ref: i.ref!, offer: i.offer })),
+              `tripmate-${booked.map((i) => i.ref).join("-")}`,
+            )
+          }
+          className="mt-3 flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-sm transition-colors hover:bg-sunken focus-visible:outline-2 focus-visible:outline-offset-2"
+        >
+          <CalendarPlus aria-hidden className="size-4" strokeWidth={1.75} />
+          Add to calendar
+        </button>
+      )}
     </section>
   );
 }

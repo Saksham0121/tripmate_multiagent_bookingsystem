@@ -1,9 +1,10 @@
 "use client";
 
-import { CalendarClock, History } from "lucide-react";
+import { CalendarClock, CalendarPlus, History } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { Booking } from "@/components/ManageCards";
 import { TripRow, type TripItem } from "@/components/ReceiptCard";
+import { downloadCalendar } from "@/lib/ics";
 
 // /api/trips adds these to each ledger row.
 type TripBooking = Booking & {
@@ -137,6 +138,13 @@ export function MyTrips({ onAsk }: { onAsk: (text: string) => void }) {
 
   const actions = (i: TripItem) => (
     <>
+      <button
+        type="button"
+        onClick={() => downloadCalendar([{ ref: i.ref!, offer: i.offer }], `tripmate-${i.ref}`)}
+        className={ACTION}
+      >
+        Add to calendar
+      </button>
       {i.kind === "flight" && (
         <button type="button" onClick={() => onAsk(`Change booking ${i.ref}`)} className={ACTION}>
           Change date
@@ -170,10 +178,27 @@ export function MyTrips({ onAsk }: { onAsk: (text: string) => void }) {
         </p>
       </div>
       <section aria-label="Upcoming">
-        <h2 className="mb-1 flex items-center gap-2 text-base font-semibold">
-          <CalendarClock aria-hidden className="size-4 text-muted" strokeWidth={1.75} />
-          Upcoming
-        </h2>
+        <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="flex items-center gap-2 text-base font-semibold">
+            <CalendarClock aria-hidden className="size-4 text-muted" strokeWidth={1.75} />
+            Upcoming
+          </h2>
+          {upcoming.length > 1 && (
+            <button
+              type="button"
+              onClick={() =>
+                downloadCalendar(
+                  upcoming.map((i) => ({ ref: i.ref!, offer: i.offer })),
+                  "tripmate-upcoming-trips",
+                )
+              }
+              className={`${ACTION} flex items-center gap-1.5`}
+            >
+              <CalendarPlus aria-hidden className="size-4" strokeWidth={1.75} />
+              Add all {upcoming.length} to calendar
+            </button>
+          )}
+        </div>
         <p className="mb-3 text-sm text-muted">
           {upcoming.length === 0
             ? filtered
