@@ -5,7 +5,7 @@
 
 **Current phase:** Phase 4 🔨 in progress ([docs/plans/phase-4.md](docs/plans/phase-4.md)): P4.1–P4.8 done, P4.9 docs written (rehearsal + full Docker/web fresh-clone check left), P4.10 blocked. **Phase 5 (MCP server, v2) 🔨** on branch `phase-5` (from `phase-4`): built and tested, browser check of the web hand-off left ([docs/plans/mcp-server.md](docs/plans/mcp-server.md))
 **Mode:** demo (no real bookings, no real money)
-**Last updated:** 2026-12-09 (session 20, a minimal MCP host `scripts/host.py`)
+**Last updated:** 2026-12-09 (session 20, a minimal MCP host `scripts/host.py` with a web UI)
 
 ---
 
@@ -129,6 +129,7 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 
 | Date | Decision | Why |
 |---|---|---|
+| 2026-12-09 | Host web UI is one static page + a websocket in `scripts/host.py`, not part of the Next.js app | The Next.js chat talks to the orchestrator, not MCP; a separate page keeps the host self-contained with no new dependencies |
 | 2026-12-09 | `scripts/host.py`: our own terminal MCP host (Groq, then Gemini) for the MCP server | Owner wanted their own "Claude Code-like" host; ~100 lines on the `mcp` client SDK instead of an IDE or a framework |
 | 2026-12-07 | Phase 5: MCP server over stdio for the owner only (`MCP_USER_ID`), no OAuth | Owner: "only me, locally"; remote access stays a later upgrade (plan §11) |
 | 2026-12-07 | MCP planning tools never resume an interrupt; the web app re-runs the request from a `?ask=` link | Keeps every money step in the web app; CopilotKit v2 can't reliably open another thread's pending interrupt |
@@ -248,6 +249,8 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 - Two fallback bugs found and fixed: (1) Groq's gpt-oss adds a `reasoning` field that Gemini rejects with a 400, so only role/content/tool_calls are kept; (2) Gemini 3 rejects tool calls without a `thought_signature`, so ones Groq made get Google's documented placeholder `skip_thought_signature_validator` when sent to Gemini.
 - **Tested live** (Postgres/Redis via `make up`, real Groq + Gemini, fixtures for flights): list trips, search BOM→DEL 15 Dec (top 3), save "I prefer aisle seats" after approving it (Gemini took over in the middle of the turn), and list preferences shows it (memory id 23). Gemini-only run with a bad Groq key also worked. ruff clean. No unit test: it is a thin interactive script, covered by this live run.
 - Cleanup: the test preference (memory 23) was deleted afterwards with `forget_preference`; `list_preferences` no longer shows it.
+- **Web UI (owner: "I also want UI"):** `uv run python scripts/host.py --web` serves `scripts/host.html` on http://127.0.0.1:8790 (launch config `tripmate-host`). The chat loop is shared with the terminal (`chat_turn` with `say`/`ask` callbacks). The page talks to `/ws`: tool calls show as lines, tools that change things show an Allow/Deny card, and the input is locked during a turn. One MCP server process for the whole app; each browser tab has its own history. No login, so it listens on 127.0.0.1 only and `/ws` refuses any Host other than 127.0.0.1/localhost:8790 and any Origin other than the page's own (blocks other sites and DNS rebinding). Text is shown with `textContent`; only `**bold**` is formatted, as DOM nodes. No new dependencies (FastAPI, uvicorn and websockets were already installed).
+- **Tested in the browser pane:** flight search BOM→DEL (3 results); "save window seats" → Deny (declined) → the model asked again → Allow (saved, memory 25); "forget it" → `list_preferences`, `forget_preference(25)` → Allow (deleted; checked afterwards through the MCP server). A websocket client with Origin `http://evil.example`, and with Host+Origin `evil.example:8790`, was refused; the page's own origin got `ready`. Terminal mode re-checked after the refactor (`ask_policy`). ruff clean. Turns with several tool rounds take 30-60 s on the free Groq tier (rate-limit retries). Not checked: phone width.
 
 ### 2026-12-09 (session 19): filter and sort past and cancelled trips
 **Done (owner request: filters in the past trips section for flights/hotels, confirmed/cancelled/partly booked, by city, plus sorting):**

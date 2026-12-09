@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TripMate host</title>
+<style>
+  :root { --bg: #f6f7f9; --card: #fff; --line: #e3e6ea; --text: #1c2024; --muted: #64707d; --accent: #1f6feb;
+          --ok: #1a7f37; --warn: #9a6700; --err: #cf222e; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--text);
+         background: var(--bg); height: 100dvh; display: flex; flex-direction: column; }
+  header { padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--card);
+           display: flex; align-items: baseline; gap: 12px; }
+  header h1 { font-size: 16px; margin: 0; }
+  #status { color: var(--muted); font-size: 13px; }
+  #status.bad { color: var(--err); }
+  main { flex: 1; overflow-y: auto; padding: 20px; }
+  #log { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
+  .msg { padding: 10px 14px; border-radius: 10px; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 90%; }
+  .user { align-self: flex-end; background: var(--accent); color: #fff; }
+  .reply { align-self: flex-start; background: var(--card); border: 1px solid var(--line); }
+  .tool, .info { align-self: flex-start; font: 12.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+                 color: var(--muted); padding: 2px 4px; overflow-wrap: anywhere; }
+  .tool::before { content: "tool  "; color: var(--ok); }
+  .info::before { content: "note  "; color: var(--warn); }
+  .error { align-self: flex-start; color: var(--err); background: #fff5f5; border: 1px solid #f5c2c7; }
+  .ask { align-self: flex-start; background: #fff8e6; border: 1px solid #f0d58a; border-radius: 10px;
+         padding: 12px 14px; max-width: 90%; }
+  .ask p { margin: 0 0 6px; }
+  .ask code { display: block; font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 10px; }
+  .ask button + button { margin-left: 8px; }
+  .thinking { align-self: flex-start; color: var(--muted); font-size: 13px; }
+  form { display: flex; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--line); background: var(--card); }
+  .bar { max-width: 760px; margin: 0 auto; width: 100%; display: flex; gap: 8px; }
+  textarea { flex: 1; resize: none; font: inherit; padding: 9px 12px; border: 1px solid var(--line);
+             border-radius: 8px; min-height: 42px; max-height: 160px; }
+  button { font: inherit; padding: 8px 16px; border-radius: 8px; border: 1px solid var(--line);
+           background: var(--card); cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled, textarea:disabled { opacity: .55; cursor: not-allowed; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<header><h1>TripMate</h1><span id="status" role="status">connecting…</span></header>
+<main id="scroll"><div id="log" aria-live="polite"></div></main>
+<form id="form">
+  <div class="bar">
+    <textarea id="input" rows="1" aria-label="Message" placeholder="Ask about trips, flights, hotels, policy…" disabled></textarea>
+    <button id="send" class="primary" type="submit" disabled>Send</button>
+  </div>
+</form>
+<script>
+const log = document.getElementById("log"), scroll = document.getElementById("scroll");
+const input = document.getElementById("input"), send = document.getElementById("send");
+const status = document.getElementById("status");
+let ws, thinking = null;
+
+function add(kind, text) {
+  const el = document.createElement("div");
+  el.className = "msg " + kind;
+  // Only **bold** is formatted, built as DOM nodes: model and provider text never becomes HTML.
+  String(text).split(/\*\*(.+?)\*\*/s).forEach((part, i) => {
+    el.append(i % 2 ? Object.assign(document.createElement("strong"), { textContent: part }) : part);
+  });
+  log.insertBefore(el, thinking);
+  scroll.scrollTop = scroll.scrollHeight;
+  return el;
+}
+
+function busy(on) {
+  input.disabled = send.disabled = on;
+  if (on && !thinking) {
+    thinking = Object.assign(document.createElement("div"), { className: "thinking", textContent: "working…" });
+    log.append(thinking);
+  } else if (!on && thinking) { thinking.remove(); thinking = null; input.focus(); }
+  scroll.scrollTop = scroll.scrollHeight;
+}
+
+function askCard({ id, tool, args }) {
+  const card = document.createElement("div");
+  card.className = "ask";
+  const p = Object.assign(document.createElement("p"), { textContent: "TripMate wants to run " });
+  p.append(Object.assign(document.createElement("strong"), { textContent: tool }), ". Allow it?");
+  const code = Object.assign(document.createElement("code"), { textContent: JSON.stringify(args, null, 2) });
+  const allow = Object.assign(document.createElement("button"), { className: "primary", textContent: "Allow" });
+  const deny = Object.assign(document.createElement("button"), { textContent: "Deny" });
+  const answer = (ok) => {
+    ws.send(JSON.stringify({ type: "answer", id, allow: ok }));
+    allow.disabled = deny.disabled = true;
+    (ok ? allow : deny).textContent = ok ? "Allowed" : "Denied";
+  };
+  allow.onclick = () => answer(true);
+  deny.onclick = () => answer(false);
+  card.append(p, code, allow, deny);
+  log.insertBefore(card, thinking);
+  allow.focus();
+  scroll.scrollTop = scroll.scrollHeight;
+}
+
+function connect() {
+  ws = new WebSocket(`ws://${location.host}/ws`);
+  ws.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.type === "ready") {
+      status.className = "";
+      status.textContent = `connected · ${m.tools.length} tools (${m.read_only.length} read-only)`;
+      busy(false);
+    } else if (m.type === "ask") askCard(m);
+    else if (m.type === "done") busy(false);
+    else add(m.type, m.text);
+  };
+  ws.onclose = () => {
+    status.className = "bad";
+    status.textContent = "disconnected · reload to start a new chat";
+    input.disabled = send.disabled = true;
+    if (thinking) { thinking.remove(); thinking = null; }
+  };
+}
+
+document.getElementById("form").onsubmit = (e) => {
+  e.preventDefault();
+  const text = input.value.trim();
+  if (!text || input.disabled) return;
+  add("user", text);
+  ws.send(JSON.stringify({ type: "message", text }));
+  input.value = "";
+  busy(true);
+};
+input.onkeydown = (e) => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); document.getElementById("form").requestSubmit(); }
+};
+connect();
+</script>
+</body>
+</html>
