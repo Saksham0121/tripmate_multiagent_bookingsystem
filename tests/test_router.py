@@ -93,6 +93,17 @@ async def test_live_router_cheapest_day(text, day, flex):
 
 
 @pytest.mark.live
+async def test_live_router_flights_on_a_day_after_a_fare_question():
+    prev = ('<previous_request>{"request_type": "fare_question", "items": [{"kind": "flight", "item_id": "leg1", '
+            '"origin": "BOM", "destination": "DEL", "depart_date": "2026-12-17", "flexible_days": 3}], '
+            '"passengers": 1, "already_booked": []}</previous_request>\n')
+    req = await router.route(prev + "Message 1: show flights on 16 Dec", TODAY)
+    item = req.items[0]
+    assert req.request_type == "search_flights" and req.missing_fields == []
+    assert (item.origin, item.destination, str(item.depart_date), item.flexible_days) == ("BOM", "DEL", "2026-12-16", 0)
+
+
+@pytest.mark.live
 @pytest.mark.parametrize("text,kind,scope", [
     ("list all my hotel bookings", "hotel", "all"),
     ("list all my confirmed hotel bookings", "hotel", "upcoming"),

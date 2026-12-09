@@ -68,7 +68,8 @@ def _calendar_text(item: FlightItem, start: date, end: date, prices: list[dict])
         mark = " ← cheapest" if fare and fare.amount_minor == low else ""
         lines.append(f"- {day:%a %d %b}: {fare.display() if fare else 'no fare found'}{mark}")
     cheapest = [d for d, m in sorted(by_day.items()) if m.amount_minor == low]
-    names = " and ".join(f"{d:%a %d %b}" for d in cheapest)
+    days = [f"{d:%a %d %b}" for d in cheapest]
+    names = days[0] if len(days) == 1 else f"{', '.join(days[:-1])} and {days[-1]}"
     return (f"{head}\n\n" + "\n".join(lines) + f"\n\nCheapest: {names} at {by_day[cheapest[0]].display()}. "
             f"Say \"show flights on {cheapest[0]:%d %b}\" to see the flights that day.")
 
