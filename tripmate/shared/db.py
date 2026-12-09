@@ -83,6 +83,13 @@ CREATE TABLE IF NOT EXISTS refunds (
     amount_minor    bigint NOT NULL,
     created_at      timestamptz NOT NULL DEFAULT now()
 );
+-- Lookups by booking key (approval, refunds), by user (spend, billing history), refunds by payment (history), and
+-- the sweeper's poll of captured payments still in progress (it runs every few seconds).
+CREATE INDEX IF NOT EXISTS payments_booking_key_idx ON payments (booking_key);
+CREATE INDEX IF NOT EXISTS payments_user_idx ON payments (user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS refunds_payment_idx ON refunds (payment_id);
+CREATE INDEX IF NOT EXISTS payments_sweep_idx ON payments (updated_at)
+    WHERE status = 'CAPTURED' AND thread_id IS NOT NULL AND NOT sweep_done;
 CREATE TABLE IF NOT EXISTS scenario_audit (
     id       bigserial PRIMARY KEY,
     user_id  text NOT NULL,
