@@ -1,15 +1,19 @@
 """SerpApi Google Flights adapter: raw provider JSON -> FlightOffer (RULES.md #21)."""
 
 import hashlib
-from datetime import datetime
+from datetime import date, datetime
 
 from tripmate.shared import serpapi_client as client
 from tripmate.shared.schemas import FlightItem, FlightOffer, Money
 from tripmate.shared.serpapi_client import SearchError
 
-__all__ = ["SearchError", "build_params", "parse_flights", "search_flights"]
+__all__ = ["SearchError", "build_calendar_params", "build_params", "parse_calendar", "parse_flights", "price_calendar",
+           "search_flights"]
 # SerpApi `stops`: 0 any, 1 non-stop, 2 up to 1 stop, 3 up to 2 stops
 STOPS_PARAM = {None: 0, 0: 1, 1: 2, 2: 3}
+TRAVEL_CLASS = {"economy": 1, "premium_economy": 2, "business": 3, "first": 4}
+# departure hours "from,to" (to inclusive), matching ranking.TIME_WINDOWS
+HOURS = {"early_morning": "0,4", "morning": "5,11", "afternoon": "12,16", "evening": "17,20", "night": "21,23"}
 
 
 def build_params(item: FlightItem) -> dict:
@@ -52,3 +56,36 @@ def parse_flights(raw: dict, item: FlightItem) -> list[FlightOffer]:
 
 async def search_flights(item: FlightItem) -> list[FlightOffer]:
     return parse_flights(await client.search(build_params(item), "flight"), item)
+
+
+def build_calendar_params(item: FlightItem, start: date, end: date, airlines: list[str]) -> dict:
+    """Google Flights price calendar: the lowest one-way fare for every departure date in [start, end], one search."""
+    params = {
+        "engine": "google_flights_calendar", "departure_id": item.origin, "arrival_id": item.destination,
+        "type": 2, "date_range_start": start.isoformat(), "date_range_end": end.isoformat(),
+        "currency": "INR", "gl": "in", "hl": "en", "stops": STOPS_PARAM.get(item.max_stops, 0),
+        "travel_class": TRAVEL_CLASS.get(item.cabin, 1),
+    }
+    if item.time_window in HOURS:
+        params["outbound_times"] = HOURS[item.time_window]
+    if airlines:
+        params["include_airlines"] = ",".join(sorted(airlines))
+    return params
+
+
+def parse_calendar(raw: dict, start: date, end: date) -> list[dict]:
+    """[{date, price (Money), low}] sorted by date; dates outside the range or without a price are dropped."""
+    out = []
+    for p in raw.get("prices", []):
+        try:
+            day = date.fromisoformat(p["outbound_date"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if start <= day <= end and isinstance(p.get("price"), int):
+            out.append({"date": day, "price": Money.from_rupees(p["price"]), "low": bool(p.get("low_price"))})
+    return sorted(out, key=lambda p: p["date"])
+
+
+async def price_calendar(item: FlightItem, start: date, end: date, airlines: list[str]) -> list[dict]:
+    raw = await client.search(build_calendar_params(item, start, end, airlines), "flight price calendar")
+    return parse_calendar(raw, start, end)

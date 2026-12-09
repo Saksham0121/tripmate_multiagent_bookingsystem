@@ -59,6 +59,9 @@ def offer_of(d: dict) -> FlightOffer | HotelOffer:
     return FlightOffer.model_validate(d) if "flight_numbers" in d else HotelOffer.model_validate(d)
 
 
+PER_DATE_MAX_FLEX = 2  # fallback when the price calendar fails: one full search per date, at most 5 dates
+
+
 def search_items(req: TripRequest) -> list[FlightItem | HotelItem]:
     """Items to search. A fare question expands each leg into one item per date (leg1@2026-12-14, ...)."""
     if req.request_type != "fare_question":
@@ -67,7 +70,8 @@ def search_items(req: TripRequest) -> list[FlightItem | HotelItem]:
     for item in req.items:
         if not isinstance(item, FlightItem):
             continue
-        for d in range(-item.flexible_days, item.flexible_days + 1):
+        flex = min(item.flexible_days, PER_DATE_MAX_FLEX)
+        for d in range(-flex, flex + 1):
             day = item.depart_date + timedelta(days=d)
             out.append(item.model_copy(update={"item_id": f"{item.item_id}@{day}", "depart_date": day,
                                                "flexible_days": 0}))

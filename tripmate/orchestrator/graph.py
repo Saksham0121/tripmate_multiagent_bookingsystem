@@ -31,7 +31,9 @@ def build_graph(checkpointer, pool: AsyncConnectionPool | None, agents=None):
     g.add_node("router", intake.route)
     g.add_node("clarify", intake.clarify)
     g.add_node("unsupported", intake.unsupported)
-    g.add_node("context", context.make_context(agents, enabled=pool is not None), destinations=("search_item", END))
+    g.add_node("context", context.make_context(agents, enabled=pool is not None),
+               destinations=("search_item", "fare_calendar", END))
+    g.add_node("fare_calendar", search.make_fare_calendar(agents), destinations=("search_item", "next_request", END))
     g.add_node("remember", info.make_remember(agents))
     g.add_node("policy_answer", info.make_policy_answer(agents))
     g.add_node("search_item", search.make_search_item(agents))

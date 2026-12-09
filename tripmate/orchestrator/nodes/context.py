@@ -59,5 +59,7 @@ def make_context(agents, enabled: bool = True):
                         f"I couldn't find your {item.like_trip} in your past stays. Which hotel was it, or should I "
                         "search without it?")]})
                 ctx["like"][item.item_id] = ref
+        if req.request_type == "fare_question":  # one price-calendar search per route
+            return Command(goto="fare_calendar", update={**update, "context": ctx})
         return Command(goto=search.plan_search({**state, **update, "context": ctx}), update={**update, "context": ctx})
     return context

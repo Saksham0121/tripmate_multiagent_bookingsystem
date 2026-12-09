@@ -1,9 +1,14 @@
 """Parallel search (one branch per item via Send), ranking, budget report, bounded relaxation."""
 
-from langgraph.types import Send, interrupt
+import logging
+from datetime import date, timedelta
+
+from langgraph.graph import END
+from langgraph.types import Command, Send, interrupt
 
 from tripmate.agents.policy_agent import policy
 from tripmate.agents.price_agent import pricing
+from tripmate.orchestrator.nodes import intake
 from tripmate.orchestrator.nodes.common import (
     ITEM,
     MAX_OPTIONS,
@@ -27,9 +32,10 @@ from tripmate.orchestrator.ranking import (
 )
 from tripmate.orchestrator.state import TripState
 from tripmate.shared.a2a_client import InputRequired
-from tripmate.shared.schemas import FlightItem, PreferenceHints
+from tripmate.shared.schemas import FlightItem, Money, PreferenceHints
 from tripmate.shared.serpapi_client import SearchError
 
+log = logging.getLogger(__name__)
 RADII_KM = [5, 10, 20]  # hotel radius around an airport: soft constraint, widened one step per relax round
 MAX_RELAX_ROUNDS = 2
 
@@ -38,6 +44,72 @@ def plan_search(state: TripState) -> list[Send]:
     hints = (state.get("context") or {}).get("hints") or {}
     return [Send("search_item", {"item": i.model_dump(mode="json"), "hints": hints})
             for i in search_items(request_of(state))]
+
+
+def _calendar_airlines(item: FlightItem, rules: policy.PolicyRules | None) -> list[str]:
+    """Airlines the price calendar may count: the user's preferred ones, within the policy's approved list."""
+    allowed = set(rules.allowed_airlines or []) if rules else set()
+    preferred = set(item.preferred_airlines)
+    return sorted((preferred & allowed or allowed) if allowed else preferred)
+
+
+def _calendar_text(item: FlightItem, start: date, end: date, prices: list[dict]) -> str:
+    by_day = {p["date"]: Money.model_validate(p["price"]) for p in prices}
+    head = f"**{item.origin} → {item.destination}**, lowest one-way fare per day:"
+    if not by_day:
+        return f"{head}\n\nNo fares found between {start:%a %d %b} and {end:%a %d %b}."
+    low = min(m.amount_minor for m in by_day.values())
+    lines = []
+    for n in range((end - start).days + 1):
+        day = start + timedelta(days=n)
+        fare = by_day.get(day)
+        mark = " ← cheapest" if fare and fare.amount_minor == low else ""
+        lines.append(f"- {day:%a %d %b}: {fare.display() if fare else 'no fare found'}{mark}")
+    cheapest = [d for d, m in sorted(by_day.items()) if m.amount_minor == low]
+    names = " and ".join(f"{d:%a %d %b}" for d in cheapest)
+    return (f"{head}\n\n" + "\n".join(lines) + f"\n\nCheapest: {names} at {by_day[cheapest[0]].display()}. "
+            f"Say \"show flights on {cheapest[0]:%d %b}\" to see the flights that day.")
+
+
+def make_fare_calendar(agents):
+    async def fare_calendar(state: TripState, config) -> Command:
+        """A fare question in one search per route (Google Flights price calendar) instead of one per date. If the
+        calendar fails, compare dates the older way: a full search per date (at most ±2 days)."""
+        req, ctx = request_of(state), state.get("context") or {}
+        rules = policy.PolicyRules.model_validate(ctx["policy"]) if ctx.get("policy") else None
+        user_id, today = config["configurable"].get("user_id"), policy.today()
+        notes, sections, calendar = list(ctx.get("notes") or []), [], {}
+        for item in (i for i in req.items if isinstance(i, FlightItem)):
+            start, end = item.depart_date - timedelta(days=item.flexible_days), item.depart_date + timedelta(
+                days=item.flexible_days)
+            earliest = today + timedelta(days=rules.min_advance_days if rules and rules.min_advance_days else 0)
+            if start < earliest:
+                if rules and rules.min_advance_days and earliest > max(start, today):
+                    notes.append(f"Dates within {rules.min_advance_days} days left out: book at least "
+                                 f"{rules.min_advance_days} days ahead ({rules.cite('min_advance_days')})")
+                start = earliest
+            if start > end:
+                sections.append(f"**{item.origin} → {item.destination}**: no dates left to compare in that range.")
+                continue
+            airlines = _calendar_airlines(item, rules)
+            if rules and rules.allowed_airlines:
+                notes.append(f"Only approved airlines counted: {', '.join(airlines)} ({rules.cite('allowed_airlines')})")
+            try:
+                out = await agents.call("price_calendar", {
+                    "item": item.model_dump(mode="json"), "start": start.isoformat(), "end": end.isoformat(),
+                    "airlines": airlines}, user_id=user_id)
+            except SearchError as e:
+                log.warning("price calendar failed, comparing dates one search each: %s", e)
+                return Command(goto=plan_search(state))
+            calendar[f"{item.origin}-{item.destination}"] = out["prices"]
+            prices = [{**p, "date": date.fromisoformat(p["date"])} for p in out["prices"]]
+            sections.append(_calendar_text(item, start, end, prices))
+        policy_text = ("\n\nCompany travel policy:\n" + "\n".join(f"- {n}" for n in dict.fromkeys(notes))
+                       if notes else "")
+        update = {**done(state, "\n\n".join(sections) + policy_text, "results_shown"), "fare_calendar": calendar}
+        nxt = intake.after_done({**state, **update})
+        return Command(goto=END if nxt == "end" else nxt, update=update)
+    return fare_calendar
 
 
 def make_search_item(agents):

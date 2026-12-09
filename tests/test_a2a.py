@@ -53,7 +53,8 @@ async def test_card_is_public_json_at_well_known_path():
     app = registry.AGENTS["flight-agent"][0](None, "http://flight-agent.internal")
     async with asgi(app) as http:
         card = (await http.get("/.well-known/agent-card.json")).json()
-    assert card["name"] == "flight-agent" and {s["id"] for s in card["skills"]} == {"search_flights", "reprice_flight"}
+    assert card["name"] == "flight-agent" and {s["id"] for s in card["skills"]} == {"search_flights", "price_calendar",
+                                                                                     "reprice_flight"}
     assert card["securitySchemes"]["bearer"]["httpAuthSecurityScheme"]["scheme"] == "bearer"
 
 

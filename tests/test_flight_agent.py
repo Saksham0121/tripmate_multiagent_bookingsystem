@@ -67,3 +67,29 @@ async def test_serpapi_error_field_becomes_search_error(monkeypatch):
 
 async def _none():
     return None
+
+
+def test_calendar_params_and_parse():
+    from tripmate.agents.flight_agent.serpapi import build_calendar_params, parse_calendar
+    item = ITEM.model_copy(update={"max_stops": 0, "time_window": "morning", "cabin": "business"})
+    p = build_calendar_params(item, date(2026, 12, 12), date(2026, 12, 18), ["AI", "6E"])
+    assert p["engine"] == "google_flights_calendar" and p["type"] == 2 and p["stops"] == 1
+    assert (p["date_range_start"], p["date_range_end"]) == ("2026-12-12", "2026-12-18")
+    assert p["outbound_times"] == "5,11" and p["travel_class"] == 3 and p["include_airlines"] == "6E,AI"
+    raw = {"prices": [{"outbound_date": "2026-12-19", "price": 100}, {"outbound_date": "2026-12-13", "price": 6518,
+           "low_price": True}, {"outbound_date": "2026-12-12", "price": 6584}, {"outbound_date": "bad", "price": 1},
+           {"outbound_date": "2026-12-14"}]}
+    out = parse_calendar(raw, date(2026, 12, 12), date(2026, 12, 18))
+    assert [(str(x["date"]), x["price"].amount_minor, x["low"]) for x in out] == [
+        ("2026-12-12", 658400, False), ("2026-12-13", 651800, True)]
+
+
+def test_calendar_airlines_follow_preference_within_policy():
+    from tripmate.agents.policy_agent.policy import PolicyRules
+    from tripmate.orchestrator.nodes.search import _calendar_airlines
+    rules = PolicyRules(version="v", allowed_airlines=["6E", "AI"])
+    assert _calendar_airlines(ITEM.model_copy(update={"preferred_airlines": []}), None) == []
+    assert _calendar_airlines(ITEM.model_copy(update={"preferred_airlines": ["SG"]}), None) == ["SG"]
+    assert _calendar_airlines(ITEM.model_copy(update={"preferred_airlines": []}), rules) == ["6E", "AI"]
+    assert _calendar_airlines(ITEM.model_copy(update={"preferred_airlines": ["AI"]}), rules) == ["AI"]
+    assert _calendar_airlines(ITEM.model_copy(update={"preferred_airlines": ["QP"]}), rules) == ["6E", "AI"]

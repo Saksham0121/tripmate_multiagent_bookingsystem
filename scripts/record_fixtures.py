@@ -25,6 +25,10 @@ FIXTURES = [
     flights("DEL", "BOM", "2026-12-16"),  # round-trip return leg
     flights("BOM", "DEL", "2026-12-14"),  # fare question -1 day
     flights("BOM", "DEL", "2026-12-16"),  # fare question +1 day
+    ("serpapi/calendar_bom_del_2026-12-12_2026-12-20.json", "https://serpapi.com/search.json", {  # cheapest day
+        "engine": "google_flights_calendar", "departure_id": "BOM", "arrival_id": "DEL", "type": 2,
+        "date_range_start": "2026-12-12", "date_range_end": "2026-12-20", "currency": "INR", "gl": "in", "hl": "en",
+        "stops": 0, "travel_class": 1}),
     ("frankfurter/usd_inr.json", "https://api.frankfurter.dev/v2/rate/USD/INR", {}),
 ]
 

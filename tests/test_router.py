@@ -81,6 +81,18 @@ async def test_live_router_example():
 
 
 @pytest.mark.live
+@pytest.mark.parametrize("text,day,flex", [
+    ("which day is cheapest to fly from Mumbai to Delhi between 14 and 20 December?", "2026-12-17", 3),
+    ("is it cheaper to fly Mumbai to Delhi on the 16th instead of the 15th of December?", "2026-12-15", 1),
+])
+async def test_live_router_cheapest_day(text, day, flex):
+    req = await router.route(text, TODAY)
+    item = req.items[0]
+    assert req.request_type == "fare_question" and len(req.items) == 1
+    assert (item.origin, item.destination, str(item.depart_date), item.flexible_days) == ("BOM", "DEL", day, flex)
+
+
+@pytest.mark.live
 @pytest.mark.parametrize("text,kind,scope", [
     ("list all my hotel bookings", "hotel", "all"),
     ("list all my confirmed hotel bookings", "hotel", "upcoming"),
@@ -129,9 +141,9 @@ async def test_total_budget_in_paise(llm_returns):
 
 
 async def test_fare_question_flex_capped(llm_returns):
-    llm_returns(out().model_copy(update={"request_type": "fare_question", "flexible_days": 7}))
+    llm_returns(out().model_copy(update={"request_type": "fare_question", "flexible_days": 10}))
     req = await router.route("x", TODAY)
-    assert req.items[0].flexible_days == 2
+    assert req.items[0].flexible_days == 7
 
 
 async def test_fare_question_naming_two_dates_is_one_route_with_a_range(llm_returns):

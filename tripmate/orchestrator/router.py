@@ -25,7 +25,8 @@ NEEDS_HOTELS = {"search_hotels", "book_hotel", "book_package"}
 IATA = re.compile(r"^[A-Z]{3}$")
 BOOKING_REF = re.compile(r"^DEMO-[A-Z0-9]{6}$")  # anything else the LLM writes is dropped (P4.2)
 MAX_PICK = 5  # options shown per item
-MAX_FLEX_DAYS = 2  # fare questions: at most 5 dates (SerpApi quota)
+DEFAULT_FLEX_DAYS = 3
+MAX_FLEX_DAYS = 7  # fare questions: up to 15 dates, priced in one calendar search per route
 
 
 # LLM-facing models: every field required (nullable instead of defaults) for strict JSON schema.
@@ -101,8 +102,10 @@ Rules:
   arrival airport, e.g. "DEL airport". check_in = the arrival date when it follows a flight. nights as stated.
   min_stars only if the user asks for a star rating. budget_per_night_inr only if stated per night.
   free_breakfast true only when the user asks for free breakfast / breakfast included, else null.
-- flexible_days: for fare_question, how many days either side to compare (default 1, max 2); else 0. Comparing
+- flexible_days: for fare_question, how many days either side to compare (default 3, max 7); else 0. Comparing
   named dates ("the 16th instead of the 15th") is ONE flight entry on the earlier date with flexible_days = the gap.
+  A span ("cheapest day next week", "between the 14th and 20th") is ONE entry on its middle day with flexible_days =
+  half its length, e.g. 14th to 20th -> depart_date the 17th, flexible_days 3.
 - passengers: 1 unless stated.
 - NEVER guess a missing origin, destination, date, place or number of nights: use null.
 - booking_ref: a DEMO-XXXXXX reference if the user gives one, else null.
@@ -203,11 +206,12 @@ async def route(text: str, today: date) -> TripRequest:
     out = await structured_call(RouterOutput, SYSTEM.format(today=today.isoformat(), airports=AIRPORT_HINT), text)
     flex = min(max(out.flexible_days, 0), MAX_FLEX_DAYS) if out.request_type == "fare_question" else 0
     if out.request_type == "fare_question" and flex == 0:
-        flex = 1
+        flex = DEFAULT_FLEX_DAYS
     flights = _one_leg_per_route(out.flights) if out.request_type == "fare_question" else out.flights
-    if out.request_type == "fare_question" and len(flights) < len(out.flights):  # dates folded into the range
+    if out.request_type == "fare_question" and len(flights) < len(out.flights):  # named dates: compare just those
         dates = [d for f in out.flights if (d := _date(f.depart_date))]
-        flex = min(max(flex, (max(dates) - min(dates)).days if dates else 0), MAX_FLEX_DAYS)
+        gap = (max(dates) - min(dates)).days if dates else 0
+        flex = min(gap, MAX_FLEX_DAYS) if gap else flex
     req = TripRequest(
         request_type=out.request_type,
         items=[_flight(i, f, flex) for i, f in enumerate(flights, 1)]

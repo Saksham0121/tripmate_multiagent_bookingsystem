@@ -38,6 +38,8 @@ def _flight_fixture(origin: str, dest: str, day: str) -> dict:
 
 
 async def fetch(params: dict) -> dict:
+    if params.get("engine") == "google_flights_calendar":  # one recording; dates outside it are just absent
+        return json.loads((FIXTURES / "calendar_bom_del_2026-12-12_2026-12-20.json").read_text())
     if params.get("engine") == "google_hotels":
         return json.loads((FIXTURES / "hotels_del_airport_2026-12-15.json").read_text())
     return _flight_fixture(params["departure_id"], params["arrival_id"], params["outbound_date"])

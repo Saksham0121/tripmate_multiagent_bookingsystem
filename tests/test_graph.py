@@ -28,6 +28,7 @@ from tripmate.shared.serpapi_client import SearchError
 FIX = Path(__file__).parent / "fixtures/serpapi"
 FLIGHT_FIXTURES = {(f"{p.stem.split('_')[1]}_{p.stem.split('_')[2]}".upper(), p.stem.split("_")[3]): p
                    for p in FIX.glob("flights_*.json")}
+CALENDAR = FIX / "calendar_bom_del_2026-12-12_2026-12-20.json"
 REQ = TripRequest(request_type="book_flight", items=[ITEM])
 PACKAGE = TripRequest(request_type="book_package", items=[ITEM, STAY])
 ORIGINAL_CONFIRM = sandbox.confirm
@@ -49,6 +50,12 @@ def fakes(monkeypatch):
         if not path:
             raise SearchError(f"no fixture for {item.item_id}")
         return serpapi.parse_flights(json.loads(path.read_text()), item)
+
+    async def fake_calendar(item, start, end, airlines):
+        calls["calendar"].append((item.item_id, str(start), str(end), airlines))
+        if calls["calendar_fail"]:
+            raise SearchError("flight price calendar search failed: ReadTimeout")
+        return serpapi.parse_calendar(json.loads(CALENDAR.read_text()), start, end)
 
     async def fake_hotels(item):
         calls["searches"].append(item.item_id)
@@ -82,7 +89,8 @@ def fakes(monkeypatch):
             raise payments.PaymentError("Payment could not be verified")
         return "pay_test"
 
-    calls.update(orders=[], paid={}, fail=set(), refs={}, cancels={}, refunds={})
+    calls.update(orders=[], paid={}, fail=set(), refs={}, cancels={}, refunds={}, calendar=[], calendar_fail=False)
+    monkeypatch.setattr(serpapi, "price_calendar", fake_calendar)
     monkeypatch.setattr(sandbox, "cancel", fake_cancel)
     monkeypatch.setattr(payments, "refund", fake_refund)
     monkeypatch.setattr(payments, "payment_for", no_payment)
@@ -311,8 +319,31 @@ async def test_hotel_radius_relax_finds_hotels(fakes, monkeypatch):
     assert "stay1:radius_5km" in out["relaxations_applied"]
 
 
+async def test_fare_question_prices_the_whole_range_in_one_calendar_search(fakes):
+    flex = ITEM.model_copy(update={"flexible_days": 3, "budget": None})
+    fakes["set_request"](TripRequest(request_type="fare_question", items=[flex]))
+    out = await start(graph(), cfg())
+    text = out["messages"][-1].content
+    assert out["status"] == "results_shown"
+    assert fakes["calendar"] == [("leg1", "2026-12-12", "2026-12-18", ["6E", "AI"])] and fakes["searches"] == []
+    assert "**BOM → DEL**" in text and "- Sat 12 Dec: ₹6,584\n" in text and "- Fri 18 Dec: ₹8,206\n" in text
+    assert "- Sun 13 Dec: ₹6,518 ← cheapest" in text and "- Tue 15 Dec: ₹6,518 ← cheapest" in text
+    assert "Cheapest: Sun 13 Dec and Tue 15 Dec at ₹6,518." in text and 'show flights on 13 Dec' in text
+
+
+async def test_fare_question_falls_back_to_one_search_per_date_when_the_calendar_fails(fakes):
+    flex = ITEM.model_copy(update={"flexible_days": 5, "budget": None})  # fallback compares at most ±2 days
+    fakes["calendar_fail"] = True
+    fakes["set_request"](TripRequest(request_type="fare_question", items=[flex]))
+    out = await start(graph(), cfg())
+    assert out["status"] == "results_shown" and len(fakes["calendar"]) == 1
+    assert sorted(fakes["searches"]) == [f"leg1@2026-12-{d}" for d in range(13, 18)]
+    assert "Cheapest:" in out["messages"][-1].content
+
+
 async def test_fare_question_compares_three_dates(fakes):
     flex = ITEM.model_copy(update={"flexible_days": 1, "budget": None})
+    fakes["calendar_fail"] = True  # the per-date path
     fakes["set_request"](TripRequest(request_type="fare_question", items=[flex]))
     out = await start(graph(), cfg())
     text = out["messages"][-1].content
@@ -324,6 +355,7 @@ async def test_fare_question_compares_three_dates(fakes):
 async def test_fare_question_reports_a_date_without_flights_instead_of_giving_up(fakes):
     """Live bug: one empty date turned the whole comparison into "couldn't find flights"."""
     flex = ITEM.model_copy(update={"flexible_days": 2, "budget": None})  # 13 and 17 Dec have no recording
+    fakes["calendar_fail"] = True  # the per-date path
     fakes["set_request"](TripRequest(request_type="fare_question", items=[flex]))
     out = await start(graph(), cfg())
     text = out["messages"][-1].content

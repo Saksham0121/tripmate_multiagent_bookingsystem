@@ -47,6 +47,7 @@ class TripState(TypedDict, total=False):
     policy_notes: list[str]             # what company policy removed or changed, with citations (P3.4)
     target_booking: dict | None         # BookingView being cancelled / changed (P2.8)
     cancel_refund: dict | None          # Money quoted to the user for that cancellation
+    fare_calendar: dict[str, list[dict]]  # fare question: route -> [{date, price, low}] behind the reply's prices
     cancel_linked_from: str | None      # flight just cancelled whose same-trip hotel is being offered for cancelling
     status: Literal[
         "routed", "needs_info", "out_of_scope", "unsupported", "search_failed", "no_results", "results_shown",
