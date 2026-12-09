@@ -247,7 +247,7 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 - It uses Groq (`llm_primary_model`), then Gemini (`llm_fallback_model`), like `shared/llm.py`. Each tool result is cut to 6000 chars because `list_trips` returns ~31k chars and Groq's free tier allows 8k tokens a minute. An LLM error ends the turn with a message, not a crash.
 - Two fallback bugs found and fixed: (1) Groq's gpt-oss adds a `reasoning` field that Gemini rejects with a 400, so only role/content/tool_calls are kept; (2) Gemini 3 rejects tool calls without a `thought_signature`, so ones Groq made get Google's documented placeholder `skip_thought_signature_validator` when sent to Gemini.
 - **Tested live** (Postgres/Redis via `make up`, real Groq + Gemini, fixtures for flights): list trips, search BOM→DEL 15 Dec (top 3), save "I prefer aisle seats" after approving it (Gemini took over in the middle of the turn), and list preferences shows it (memory id 23). Gemini-only run with a bad Groq key also worked. ruff clean. No unit test: it is a thin interactive script, covered by this live run.
-- **Left:** the test preference (memory 23, "I prefer aisle seats") is still on the MCP user's account.
+- Cleanup: the test preference (memory 23) was deleted afterwards with `forget_preference`; `list_preferences` no longer shows it.
 
 ### 2026-12-09 (session 19): filter and sort past and cancelled trips
 **Done (owner request: filters in the past trips section for flights/hotels, confirmed/cancelled/partly booked, by city, plus sorting):**
