@@ -23,6 +23,7 @@ from tripmate.agents.booking_agent import payments, sandbox_pay
 from tripmate.orchestrator import events, sweeper
 from tripmate.orchestrator.agents import directory
 from tripmate.orchestrator.graph import build_graph
+from tripmate.orchestrator.nodes.common import MAX_MESSAGES
 from tripmate.orchestrator.nodes.manage import city_of, passengers_of
 from tripmate.shared import metrics, resilience, scenarios
 from tripmate.shared.auth import UserContext, require_admin, verify_internal
@@ -110,7 +111,7 @@ async def run_agent(input_data: RunAgentInput, request: Request, user: CurrentUs
     return StreamingResponse(events(), media_type=encoder.get_content_type())
 
 
-MAX_HISTORY = 200  # messages returned when the web server restores a chat
+MAX_HISTORY = MAX_MESSAGES  # messages returned when the web server restores a chat (all that state keeps)
 
 
 @app.get("/threads/{thread_id}/messages")

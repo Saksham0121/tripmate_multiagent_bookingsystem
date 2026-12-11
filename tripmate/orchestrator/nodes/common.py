@@ -4,7 +4,7 @@ import json
 import logging
 from datetime import timedelta
 
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, RemoveMessage
 from pydantic import TypeAdapter
 
 from tripmate.orchestrator.state import TripState
@@ -33,9 +33,16 @@ async def forget_stay(agents, ref: str, user_id: str) -> None:
         log.warning("stay %s not forgotten after cancellation", ref)
 
 
+MAX_MESSAGES = 200  # chat kept in state: every checkpoint stores the whole list, so it must not grow forever
+
+
 def done(state: TripState, text: str, status: str) -> dict:
-    """Final reply of a request: the next user message starts a new request."""
-    return {"messages": [AIMessage(text)], "turn_start": len(state["messages"]) + 1, "status": status}
+    """Final reply of a request: the next user message starts a new request. The oldest messages beyond
+    MAX_MESSAGES are dropped here, between requests, so `turn_start` (an index into messages) stays right."""
+    messages = state["messages"]
+    drop = [m for m in messages[:max(0, len(messages) + 1 - MAX_MESSAGES)] if m.id]
+    return {"messages": [*(RemoveMessage(id=m.id) for m in drop), AIMessage(text)],
+            "turn_start": len(messages) - len(drop) + 1, "status": status}
 
 
 def receipt(kind: str, items: list[dict], **extra) -> str:

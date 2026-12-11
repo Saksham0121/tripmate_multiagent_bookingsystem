@@ -16,6 +16,7 @@ import logging
 
 from langgraph.types import Command
 
+from tripmate.orchestrator import retention
 from tripmate.shared import metrics
 
 log = logging.getLogger("tripmate.sweeper")
@@ -101,4 +102,5 @@ async def run_forever(pool, graph) -> None:
             await sweep_once(pool, graph)
         except Exception:  # one bad thread or pass must not stop the sweeper
             log.exception("sweeper pass failed")
+        await retention.maybe_retain(pool, graph.checkpointer)  # hourly, one worker; never raises
         await asyncio.sleep(EVERY_S)
