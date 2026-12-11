@@ -21,6 +21,8 @@ from pathlib import Path
 import httpx
 import psycopg
 
+from tripmate.shared.auth import issue_identity
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -35,8 +37,12 @@ class User:
     def __init__(self, base: str, token: str, http: httpx.AsyncClient, stats):
         self.id, self.thread = f"load-{uuid.uuid4().hex[:10]}", f"load-{uuid.uuid4()}"
         self.base, self.http, self.stats = base, http, stats
-        self.headers = {"authorization": f"Bearer {token}", "x-tripmate-user": self.id,
-                        "x-tripmate-email": f"{self.id}@load.test", "content-type": "application/json"}
+        self.token = token
+
+    @property
+    def headers(self) -> dict:  # signed per request, like the web server does (tokens live 60 s)
+        return {"authorization": f"Bearer {issue_identity(self.id, f'{self.id}@load.test', secret=self.token)}",
+                "content-type": "application/json"}
 
     async def _timed(self, step: str, coro):
         t0 = time.perf_counter()

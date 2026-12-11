@@ -1,5 +1,6 @@
 """HTTP-level auth and ownership (review focus 1). Uses the real app + test database; never reaches the LLM."""
 
+import time
 import uuid
 
 import pytest
@@ -8,7 +9,7 @@ from fastapi.testclient import TestClient
 from starlette.requests import Request
 
 from tests.conftest import DB_UP
-from tripmate.shared.auth import verify_internal
+from tripmate.shared.auth import issue_identity, verify_internal
 from tripmate.shared.config import get_settings
 
 TOKEN = get_settings().internal_api_token
@@ -18,8 +19,8 @@ def req(headers: dict) -> Request:
     return Request({"type": "http", "headers": [(k.lower().encode(), v.encode()) for k, v in headers.items()]})
 
 
-def auth(user="alice", email="alice@example.com", token=None) -> dict:
-    return {"authorization": f"Bearer {token or TOKEN}", "x-tripmate-user": user, "x-tripmate-email": email}
+def auth(user="alice", email="alice@example.com", secret=None) -> dict:
+    return {"authorization": f"Bearer {issue_identity(user, email, secret=secret)}"}
 
 
 def test_verify_internal_accepts_token_and_user():
@@ -27,11 +28,31 @@ def test_verify_internal_accepts_token_and_user():
     assert ctx.user_id == "alice" and ctx.email == "alice@example.com"
 
 
+def test_plain_identity_headers_are_ignored():
+    """The user and email come only from the signed token: headers can't switch user or claim an admin email."""
+    ctx = verify_internal(req({**auth(user="bob", email="bob@example.com"), "x-tripmate-user": "alice",
+                               "x-tripmate-email": "alice@tripmate.test"}))
+    assert (ctx.user_id, ctx.email) == ("bob", "bob@example.com")
+
+
+def _jwt(**claims) -> str:
+    import jwt
+    now = int(time.time())
+    base = {"iss": "tripmate-web", "aud": "tripmate-api", "sub": "alice", "email": "a@x", "iat": now, "exp": now + 60}
+    return "Bearer " + jwt.encode({k: v for k, v in {**base, **claims}.items() if v is not None}, TOKEN, algorithm="HS256")
+
+
 @pytest.mark.parametrize("headers", [
     {},
-    {"authorization": "Bearer wrong", "x-tripmate-user": "alice"},
-    {"authorization": f"Bearer {TOKEN}"},  # no user
-    {"x-tripmate-user": "alice"},          # no token
+    {"authorization": "Bearer wrong"},
+    {"authorization": f"Bearer {TOKEN}", "x-tripmate-user": "alice"},           # the old static token: no longer enough
+    {"authorization": auth(secret="another-secret-0123456789abcdef0123")["authorization"]},  # wrong key
+    {"authorization": _jwt(exp=int(time.time()) - 1)},                            # expired
+    {"authorization": _jwt(exp=int(time.time()) + 3600)},                         # signed, but lives too long
+    {"authorization": _jwt(aud="tripmate-agent")},                                 # other audience
+    {"authorization": _jwt(iss="someone-else")},                                   # other issuer
+    {"authorization": _jwt(sub=None)},                                             # no user
+    {"authorization": _jwt(sub="")},                                               # empty user
 ])
 def test_verify_internal_rejects(headers):
     with pytest.raises(HTTPException) as e:
