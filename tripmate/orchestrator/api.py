@@ -46,6 +46,17 @@ CurrentUser = Annotated[UserContext, Depends(verify_internal)]
 AdminUser = Annotated[UserContext, Depends(require_admin)]
 
 
+async def limited_user(user: CurrentUser) -> UserContext:
+    """The signed-in user, within their per-minute budget for the read/write routes (each costs an agent call or a
+    query); /agent has its own, tighter limit."""
+    if retry := await resilience.rate_limit(f"user-api:{user.user_id}", settings.user_api_per_min, 60):
+        raise HTTPException(429, "too many requests, slow down", headers={"Retry-After": str(max(1, int(retry)))})
+    return user
+
+
+LimitedUser = Annotated[UserContext, Depends(limited_user)]
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # The Postgres saver binds to the running event loop, so the graph is built here, not at import.
@@ -115,7 +126,7 @@ MAX_HISTORY = MAX_MESSAGES  # messages returned when the web server restores a c
 
 
 @app.get("/threads/{thread_id}/messages")
-async def thread_messages(thread_id: Annotated[str, FPath(pattern=r"^[A-Za-z0-9_-]{8,64}$")], user: CurrentUser) -> list[dict]:
+async def thread_messages(thread_id: Annotated[str, FPath(pattern=r"^[A-Za-z0-9_-]{8,64}$")], user: LimitedUser) -> list[dict]:
     """The chat's messages from the checkpoint, for a web server that lost its in-memory copy (a restart). Only the
     thread's owner gets them; anyone else gets an empty list, which says nothing about whether the thread exists."""
     values = (await state["graph"].aget_state({"configurable": {"thread_id": thread_id}})).values or {}
@@ -128,7 +139,7 @@ async def thread_messages(thread_id: Annotated[str, FPath(pattern=r"^[A-Za-z0-9_
 
 
 @app.get("/trips")
-async def trips(user: CurrentUser) -> list[dict]:
+async def trips(user: LimitedUser) -> list[dict]:
     """My Trips: the caller's own bookings, newest first (RULES.md #18), each with its city and passenger count."""
     rows = (await state["agents"].call("list_bookings", user_id=user.user_id))["bookings"]
     views = [BookingView.model_validate(b) for b in rows]
@@ -137,24 +148,24 @@ async def trips(user: CurrentUser) -> list[dict]:
 
 
 @app.get("/notifications")
-async def notifications(user: CurrentUser) -> dict:
+async def notifications(user: LimitedUser) -> dict:
     return await state["agents"].call("list_notifications", user_id=user.user_id)
 
 
 @app.post("/notifications/read")
-async def notifications_read(user: CurrentUser) -> dict:
+async def notifications_read(user: LimitedUser) -> dict:
     await state["agents"].call("mark_notifications_read", user_id=user.user_id)
     return {"ok": True}
 
 
 @app.get("/memories")
-async def memories(user: CurrentUser) -> list[dict]:
+async def memories(user: LimitedUser) -> list[dict]:
     """What TripMate remembers about the caller (Preferences tab). Own rows only (RULES.md #18)."""
     return (await state["agents"].call("list_memories", user_id=user.user_id))["memories"]
 
 
 @app.delete("/memories/{memory_id}")
-async def forget(memory_id: int, user: CurrentUser) -> dict:
+async def forget(memory_id: int, user: LimitedUser) -> dict:
     if not (await state["agents"].call("delete_memory", {"id": memory_id}, user_id=user.user_id))["deleted"]:
         raise HTTPException(404, "not found")
     return {"ok": True}
@@ -167,7 +178,7 @@ class CheckoutIn(BaseModel):
 
 
 @app.post("/sandbox-pay/checkout")
-async def sandbox_checkout(body: CheckoutIn, user: CurrentUser) -> dict:
+async def sandbox_checkout(body: CheckoutIn, user: LimitedUser) -> dict:
     """The simulated gateway's checkout (stands in for Razorpay's servers). Demo mode only, own orders only."""
     if settings.payment_provider != "sandbox" or settings.tripmate_mode != "demo":
         raise HTTPException(404)

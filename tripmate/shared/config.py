@@ -47,6 +47,7 @@ class Settings(BaseSettings):
     hotel_address_lookup: bool = False  # off: costs 1 SerpApi search per hotel booking (owner request, 2026-12-07)
     provider_mode: Literal["real", "fixtures"] = "real"  # fixtures = load profile (P4.6), demo mode only
     user_runs_per_min: int = 10  # per user at /agent (P4.3)
+    user_api_per_min: int = 120  # per user across the other user routes (trips, memories, …); the bell polls 6/min/tab
 
     # MCP server (Phase 5): one local user over stdio
     mcp_user_id: str = ""  # Better Auth user id the MCP server acts for; empty = refuse to start

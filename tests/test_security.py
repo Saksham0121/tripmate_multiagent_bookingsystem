@@ -24,13 +24,13 @@ WEB_API = Path(__file__).parents[1] / "web/app/api"
 PYTHON_ROUTES = {
     ("GET", "/health"): "public",
     ("POST", "/agent"): "verify_internal",
-    ("GET", "/trips"): "verify_internal",
-    ("GET", "/threads/{thread_id}/messages"): "verify_internal",  # + owner check in the handler
-    ("GET", "/notifications"): "verify_internal",
-    ("POST", "/notifications/read"): "verify_internal",
-    ("GET", "/memories"): "verify_internal",
-    ("DELETE", "/memories/{memory_id}"): "verify_internal",
-    ("POST", "/sandbox-pay/checkout"): "verify_internal",
+    ("GET", "/trips"): "limited_user",
+    ("GET", "/threads/{thread_id}/messages"): "limited_user",  # + owner check in the handler
+    ("GET", "/notifications"): "limited_user",
+    ("POST", "/notifications/read"): "limited_user",
+    ("GET", "/memories"): "limited_user",
+    ("DELETE", "/memories/{memory_id}"): "limited_user",
+    ("POST", "/sandbox-pay/checkout"): "limited_user",
     ("POST", "/webhooks/payments"): "signature",  # HMAC over the raw body, checked in payments.handle_webhook
     ("GET", "/admin/scenarios"): "require_admin",
     ("POST", "/admin/scenarios/{scenario_id}"): "require_admin",
@@ -55,13 +55,17 @@ def test_every_python_route_has_its_guard():
     found = {}
     for r in api.app.routes:
         if isinstance(r, APIRoute):
-            deps = {d.call.__name__ for d in r.dependant.dependencies}
+            # a guard that wraps verify_internal (limited_user) counts as both
+            deps = {d.call.__name__ for d in r.dependant.dependencies} | \
+                   {sub.call.__name__ for d in r.dependant.dependencies for sub in d.dependencies}
             for m in r.methods:
                 found[(m, r.path)] = deps
     assert set(found) == set(PYTHON_ROUTES), "route added/removed: update PYTHON_ROUTES with its guard"
     for route, guard in PYTHON_ROUTES.items():
-        if guard in ("verify_internal", "require_admin"):
+        if guard in ("verify_internal", "require_admin", "limited_user"):
             assert guard in found[route], route
+            if guard == "limited_user":
+                assert "verify_internal" in found[route], route
         else:
             assert not found[route], route  # public/signature routes must not pretend to have a user
 

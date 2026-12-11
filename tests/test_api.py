@@ -197,3 +197,13 @@ def test_per_user_run_limit_returns_429_with_retry_after(client, monkeypatch):
     monkeypatch.setattr(api.settings, "user_runs_per_min", 0)  # every run is over the limit
     r = c.post("/agent", json=run_input(str(uuid.uuid4())), headers=auth(user=f"limit-{uuid.uuid4()}"))
     assert r.status_code == 429 and int(r.headers["retry-after"]) >= 1
+
+
+@pytest.mark.db
+def test_user_routes_are_rate_limited_per_user(client, monkeypatch):
+    c, api = client
+    monkeypatch.setattr(api.settings, "user_api_per_min", 2)
+    me, other = f"limit-{uuid.uuid4()}", f"limit-{uuid.uuid4()}"
+    assert [c.get("/memories", headers=auth(user=me)).status_code for _ in range(3)] == [200, 200, 429]
+    assert c.get("/trips", headers=auth(user=me)).status_code == 429          # one budget across the routes
+    assert c.get("/memories", headers=auth(user=other)).status_code == 200   # per user, not global
