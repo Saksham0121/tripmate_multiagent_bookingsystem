@@ -8,6 +8,7 @@ task `input-required`; any other error fails the task with {"error": <class name
 
 import json
 import logging
+from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
@@ -31,6 +32,7 @@ from a2a.types import (
     SecurityRequirement,
     SecurityScheme,
     StringList,
+    TaskState,
 )
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
@@ -158,6 +160,31 @@ def token_check(name: str, scopes: dict[str, str], rpc_path: str = RPC_PATH):
     return authenticate
 
 
+FINISHED = frozenset({TaskState.TASK_STATE_COMPLETED, TaskState.TASK_STATE_FAILED, TaskState.TASK_STATE_CANCELED,
+                      TaskState.TASK_STATE_REJECTED})
+KEEP_FINISHED = 1000
+
+
+class BoundedTaskStore(InMemoryTaskStore):
+    """The SDK's in-memory store keeps every task forever: one per call, holding its input and output, so an agent's
+    RAM grows until it is killed. Finished tasks are kept only until KEEP_FINISHED newer ones have finished (a
+    caller may still read a task right after it ends); input-required tasks stay until they finish.
+    # shortcut: per-process memory; a Postgres/Redis task store if callers ever poll tasks across replicas"""
+
+    def __init__(self, keep: int | None = None):
+        super().__init__()
+        self.keep, self._finished = keep or KEEP_FINISHED, OrderedDict()
+
+    async def save(self, task, context) -> None:
+        await super().save(task, context)
+        if task.status.state in FINISHED:
+            self._finished[task.id] = context
+            self._finished.move_to_end(task.id)
+            while len(self._finished) > self.keep:
+                old, ctx = self._finished.popitem(last=False)
+                await self.delete(old, ctx)
+
+
 def make_agent_app(name: str, description: str, url: str, skills: list[Skill]) -> FastAPI:
     by_id = {s.id: s for s in skills}
     card = build_card(name, description, url, skills)
@@ -168,7 +195,7 @@ def make_agent_app(name: str, description: str, url: str, skills: list[Skill]) -
     async def health() -> dict:
         return {"status": "ok", "agent": name}
 
-    handler = DefaultRequestHandler(agent_executor=SkillExecutor(name, by_id), task_store=InMemoryTaskStore(),
+    handler = DefaultRequestHandler(agent_executor=SkillExecutor(name, by_id), task_store=BoundedTaskStore(),
                                     agent_card=card)
     add_a2a_routes_to_fastapi(app, agent_card_routes=create_agent_card_routes(card),
                               jsonrpc_routes=create_jsonrpc_routes(handler, rpc_url=RPC_PATH))

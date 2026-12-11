@@ -7,21 +7,25 @@ It asks back through an ADK long-running tool call (`ask_tie_break`), which ADK'
 """
 
 import json
+from collections import OrderedDict
 
 from google.adk.a2a.converters.part_converter import A2A_DATA_PART_END_TAG as END
 from google.adk.a2a.converters.part_converter import A2A_DATA_PART_START_TAG as START
 from google.adk.a2a.converters.part_converter import A2A_DATA_PART_TEXT_MIME_TYPE as MIME
 from google.adk.a2a.utils.agent_to_a2a import to_a2a
 from google.adk.agents import BaseAgent
+from google.adk.artifacts import InMemoryArtifactService
 from google.adk.events import Event
+from google.adk.runners import Runner
+from google.adk.sessions import InMemorySessionService
 from google.genai import types
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from tripmate.agents.booking_agent import sandbox
 from tripmate.agents.hotel_agent import serpapi_hotels
 from tripmate.orchestrator.ranking import filter_hotels, has_breakfast, near_equal, rank_hotels
-from tripmate.shared import scenarios
-from tripmate.shared.a2a_server import Skill, build_card, token_check
+from tripmate.shared import a2a_server, scenarios
+from tripmate.shared.a2a_server import BoundedTaskStore, Skill, build_card, token_check
 from tripmate.shared.schemas import HotelItem, HotelOffer
 
 NAME, SCOPE = "hotel-agent", "hotels.search"
@@ -111,10 +115,30 @@ class _StartOnFirstRequest:
         await self.app(scope, receive, send)
 
 
+class BoundedSessionService(InMemorySessionService):
+    """ADK's in-memory sessions are never deleted either: one per call. Keep the newest KEEP_FINISHED (a question
+    waiting for its answer lives in a recent session), like BoundedTaskStore does for A2A tasks."""
+
+    def __init__(self):
+        super().__init__()
+        self._order: OrderedDict[tuple[str, str, str], None] = OrderedDict()
+
+    def _create_session_impl(self, *, app_name, user_id, state=None, session_id=None):
+        session = super()._create_session_impl(app_name=app_name, user_id=user_id, state=state, session_id=session_id)
+        self._order[app_name, user_id, session.id] = None
+        while len(self._order) > a2a_server.KEEP_FINISHED:
+            (a, u, sid), _ = self._order.popitem(last=False)
+            self._delete_session_impl(app_name=a, user_id=u, session_id=sid)
+        return session
+
+
 def app(pool, url: str):
     card = build_card(NAME, "Searches hotels near an airport or place (Google ADK agent).", url, SKILLS,
                       version="2.0.0-adk", rpc_path="/")
-    adk_app = to_a2a(HotelAgent(name="hotel_agent"), agent_card=card)
+    agent = HotelAgent(name="hotel_agent")
+    runner = Runner(app_name=agent.name, agent=agent, session_service=BoundedSessionService(),
+                    artifact_service=InMemoryArtifactService())
+    adk_app = to_a2a(agent, agent_card=card, task_store=BoundedTaskStore(), runner=runner)
     adk_app.add_middleware(BaseHTTPMiddleware, dispatch=token_check(NAME, {s.id: s.scope for s in SKILLS}, "/"))
     wrapped = _StartOnFirstRequest(adk_app)
     wrapped.router = adk_app.router  # scripts/agents.py composes the pool lifespan with ADK's

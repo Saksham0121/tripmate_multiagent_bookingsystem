@@ -112,3 +112,18 @@ async def test_dismissed_question_keeps_price_order(run, hotels):
     await g.ainvoke({"messages": [HumanMessage("book a hotel")]}, c)
     card = (await g.ainvoke(Command(resume={"__agui_cancelled__": True}), c))["__interrupt__"][0].value
     assert card["items"][0]["options"][0]["offer_id"] == "sht_a"  # cheapest first, no preference applied
+
+
+async def test_adk_agent_keeps_a_bounded_number_of_sessions(hotels, monkeypatch):
+    from google.adk.sessions import InMemorySessionService
+
+    from tripmate.shared import a2a_server
+    monkeypatch.setattr(a2a_server, "KEEP_FINISHED", 3)
+    made = []
+    real = adk_agent.BoundedSessionService
+    monkeypatch.setattr(adk_agent, "BoundedSessionService", lambda: made.append(real()) or made[-1])
+    d = registry.directory(None)
+    for _ in range(10):
+        await d.call("search_hotels", {"item": STAY.model_dump(mode="json")})
+    assert isinstance(made[0], InMemorySessionService)
+    assert sum(len(u) for a in made[0].sessions.values() for u in a.values()) == 3  # was 10, one per call, forever

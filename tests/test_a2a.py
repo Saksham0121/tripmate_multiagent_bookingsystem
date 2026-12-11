@@ -255,3 +255,36 @@ def test_mcp_secret_must_differ_from_the_orchestrator_secret(monkeypatch):
     monkeypatch.setattr(get_settings(), "mcp_agent_jwt_secret", get_settings().agent_jwt_secret)
     with pytest.raises(Exception, match="must differ"):
         agent_auth.issue_token("x", ["bookings.read"], issuer=agent_auth.MCP_ISSUER)
+
+
+# --- agents keep a bounded number of finished tasks (memory leak fix, 2026-12-11) ---
+
+async def test_agent_drops_finished_tasks_beyond_its_limit(monkeypatch):
+    from tripmate.shared import a2a_server
+    stores = []
+    real = a2a_server.BoundedTaskStore
+    monkeypatch.setattr(a2a_server, "KEEP_FINISHED", 5)
+    monkeypatch.setattr(a2a_server, "BoundedTaskStore", lambda: stores.append(real()) or stores[-1])
+
+    async def echo(inp, ctx):
+        return {"ok": True}
+    app = make_agent_app("flight-agent", "d", "http://flight-agent.internal", [Skill("search_flights", "d", "flights.search", echo)])
+    d = AgentDirectory(["http://flight-agent.internal"], transport_for=lambda u: httpx.ASGITransport(app=app))
+    for _ in range(20):
+        assert await d.call("search_flights", {}, user_id="u") == {"ok": True}
+    held = sum(len(t) for t in stores[0]._impl.tasks.values())
+    assert held == 5  # 20 calls, only the newest 5 finished tasks kept (was: all 20, forever)
+
+
+async def test_waiting_tasks_are_never_dropped():
+    from a2a.server.context import ServerCallContext
+    from a2a.types import Task, TaskState, TaskStatus
+
+    from tripmate.shared.a2a_server import BoundedTaskStore
+    store = BoundedTaskStore(keep=2)
+    ctx = ServerCallContext()
+    await store.save(Task(id="waiting", context_id="c", status=TaskStatus(state=TaskState.TASK_STATE_INPUT_REQUIRED)), ctx)
+    for i in range(5):
+        await store.save(Task(id=f"done{i}", context_id="c", status=TaskStatus(state=TaskState.TASK_STATE_COMPLETED)), ctx)
+    assert await store.get("waiting", ctx) is not None
+    assert await store.get("done0", ctx) is None and await store.get("done4", ctx) is not None
