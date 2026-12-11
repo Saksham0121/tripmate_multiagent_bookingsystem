@@ -88,7 +88,8 @@ async def search(params: dict, what: str) -> dict:
     raw = await _cache_get(key)
     if raw is not None:
         return _checked(raw, what)
-    async with resilience.single_flight(key) as leader:
+    # longer than the worst leader: 2 s slot wait + 15 s call + 15 s no_cache retry; the lock is released early anyway
+    async with resilience.single_flight(key, timeout_s=40) as leader:
         if not leader:  # someone is already fetching exactly this: wait for their result in the cache
             deadline = time.monotonic() + COALESCE_WAIT_S
             while time.monotonic() < deadline:

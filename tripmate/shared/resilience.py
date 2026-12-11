@@ -7,6 +7,7 @@ Breakers wrap search/LLM/embedding/email providers only, never booking or paymen
 
 import asyncio
 import logging
+import secrets
 import time
 from contextlib import asynccontextmanager
 
@@ -78,10 +79,7 @@ class CircuitBreaker:
         if await self._open_until():  # the half-open probe failed
             return await self._open()
         try:
-            r = redis_client.get()
-            n = await r.incr(self._k("fails"))
-            if n == 1:
-                await r.expire(self._k("fails"), int(self.window_s))
+            n = await _count(self._k("fails"), int(self.window_s))
         except Exception:  # noqa: BLE001
             now = time.time()
             self._local["fails"] = [t for t in self._local["fails"] if now - t < self.window_s] + [now]
@@ -107,6 +105,14 @@ class CircuitBreaker:
 _breakers: dict[str, CircuitBreaker] = {}
 
 
+async def _count(key: str, ttl_s: int) -> int:
+    """INCR and set the expiry in one transaction: as two calls, a process dying between them left a counter that
+    never expired (a breaker then counted failures forever and opened on ones spread over hours)."""
+    async with redis_client.get().pipeline(transaction=True) as pipe:
+        n, _ = await pipe.incr(key).expire(key, ttl_s, nx=True).execute()
+    return n
+
+
 def breaker(name: str) -> CircuitBreaker:
     """Shared breaker per provider name ("serpapi", "llm-groq", "llm-gemini", "embeddings", "resend")."""
     return _breakers.setdefault(name, CircuitBreaker(name))
@@ -117,11 +123,7 @@ async def rate_limit(name: str, limit: int, window_s: int) -> float:
     now = time.time()
     window = int(now // window_s)
     try:
-        r = redis_client.get()
-        k = redis_client.key("rate", name, str(window))
-        n = await r.incr(k)
-        if n == 1:
-            await r.expire(k, window_s + 1)
+        n = await _count(redis_client.key("rate", name, str(window)), window_s + 1)
     except Exception:  # noqa: BLE001 - fail open: a missing limit is better than a failed request
         return 0
     return 0 if n <= limit else (window + 1) * window_s - now
@@ -141,9 +143,9 @@ async def wait_for_slot(name: str, limit: int, window_s: int, max_wait_s: float)
 async def single_flight(key: str, timeout_s: float = 20):
     """Yields True for the one caller that should do the work; the others get False and should wait for its result.
     If Redis is down everyone does the work (correct, just not merged)."""
-    lock = redis_client.key("lock", key)
+    lock, mine = redis_client.key("lock", key), secrets.token_hex(8)
     try:
-        leader = bool(await redis_client.get().set(lock, "1", nx=True, ex=int(timeout_s)))
+        leader = bool(await redis_client.get().set(lock, mine, nx=True, ex=int(timeout_s)))
     except Exception:  # noqa: BLE001
         yield True
         return
@@ -151,7 +153,10 @@ async def single_flight(key: str, timeout_s: float = 20):
         yield leader
     finally:
         if leader:
-            try:
-                await redis_client.get().delete(lock)
+            try:  # only our own lock: if we outlived it, another leader holds it now and must keep it
+                await redis_client.get().eval(_RELEASE, 1, lock, mine)
             except Exception:  # noqa: BLE001
                 log.debug("lock %s not released (expires on its own)", key)
+
+
+_RELEASE = "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end"

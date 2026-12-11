@@ -185,3 +185,30 @@ async def test_flight_route_with_no_results_is_empty_not_search_down(monkeypatch
     monkeypatch.setattr(serpapi_client, "_fetch", fetch)
     monkeypatch.setattr(serpapi_client, "PROVIDER_RPS", 1000)
     assert await serpapi_client.search({"engine": "google_flights", "q": f"empty-{uuid.uuid4()}"}, "flight") == {}
+
+
+# --- 2026-12-11: lock release and counter expiry ---
+
+async def test_leader_that_outlived_its_lock_leaves_the_new_leaders_lock_alone():
+    from tripmate.shared import redis_client
+    key = name()
+    lock = redis_client.key("lock", key)
+    async with resilience.single_flight(key, timeout_s=1) as first:
+        assert first
+        await redis_client.get().delete(lock)                    # the first leader's lock expired...
+        await redis_client.get().set(lock, "other-leader", ex=30)  # ...and another request is leading now
+    # the first leader finishes while the other one still works: its lock must stay
+    assert await redis_client.get().get(lock) == "other-leader"
+    await redis_client.get().delete(lock)
+
+
+async def test_counters_always_expire():
+    from tripmate.shared import redis_client
+    b = resilience.CircuitBreaker(name(), fail_threshold=100, window_s=60)
+    await fail(b)
+    await fail(b)
+    assert 0 < await redis_client.get().ttl(b._k("fails")) <= 60  # set with the first INCR, not reset by later ones
+    key = name()
+    await resilience.rate_limit(key, limit=5, window_s=60)
+    [k] = [k async for k in redis_client.get().scan_iter(redis_client.key("rate", key, "*"))]
+    assert 0 < await redis_client.get().ttl(k) <= 61
