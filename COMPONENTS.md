@@ -87,7 +87,12 @@ We already run Postgres for the LangGraph checkpointer and the bookings ledger. 
 - memory writes and booking writes commit in **one transaction** (the trip is saved to memory only if the booking succeeded);
 - hybrid search: `tsvector` full-text + vector, fused with Reciprocal Rank Fusion in one SQL query.
 
-HNSW index, cosine distance, 768 dimensions:
+Cosine distance, 768 dimensions. **No HNSW index on `user_memory`** (removed 2026-12-11): every recall filters by
+`user_id` and `kind`, and HNSW returns its ~40 nearest rows of *all* users before that filter runs. Once one user had
+many memories Postgres chose the HNSW plan and a recall of their 3 past stays returned 0. A user has a few hundred
+rows at most, so the `(user_id, kind)` btree plus an exact sort is correct and fast. (pgvector ≥ 0.8's
+`hnsw.iterative_scan` is the fix if per-user data ever grows to tens of thousands of rows.) `policy_chunks` keeps
+its HNSW index: one policy version, no per-user filter.
 ```sql
 CREATE TABLE user_memory (
   id bigserial PRIMARY KEY,
@@ -97,8 +102,7 @@ CREATE TABLE user_memory (
   amenities text[], content text NOT NULL,
   embedding vector(768) NOT NULL
 );
-CREATE INDEX ON user_memory USING hnsw (embedding vector_cosine_ops);
-CREATE INDEX ON user_memory (user_id, kind);
+CREATE INDEX ON user_memory (user_id, kind);  -- exact search within one user's rows
 ```
 
 ### Embedding model: `gemini-embedding-001`, truncated to 768 dims

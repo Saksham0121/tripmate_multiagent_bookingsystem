@@ -235,6 +235,21 @@ Browser (Next.js + CopilotKit) ──AG-UI/SSE──► FastAPI ──► Orches
 Everything ──OpenTelemetry──► Langfuse
 ```
 
+**Trust boundaries and long-running state (updated 2026-12-11)**
+- **Browser → Next.js → Python API.** The browser only talks to Next.js. After checking the Better Auth session,
+  Next.js signs a **60-second identity token** per request (HS256 JWT keyed with `INTERNAL_API_TOKEN`: `sub` = user
+  id, `email`, `iss=tripmate-web`, `aud=tripmate-api`). The API takes the user and the admin email only from that
+  signature; plain identity headers are ignored. A leaked token works for one user for a minute, not for everyone.
+  Production path: an RS256 key held only by the web server.
+- **Per-user rate limits** at the API: `/agent` 10 runs a minute; every other user route shares 120 requests a minute.
+- **A2A calls** reuse one HTTP + A2A client per agent (keep-alive connections); the per-call scoped token and trace
+  context travel as call headers.
+- **Agents hold bounded in-memory state.** Each A2A server keeps its newest 1,000 finished tasks (the SDK default kept
+  every task forever); the ADK hotel agent bounds its sessions the same way.
+- **Checkpoint retention.** An hourly pass (one API worker, Redis lock) compacts chats idle for an hour to their
+  latest checkpoint and deletes chats idle for 30 days, unless a captured payment still waits on them. Chat state
+  keeps the newest 200 messages.
+
 ---
 
 ## 5. Part 1, Q1: The agents and what each one does
@@ -495,7 +510,7 @@ Defence in depth:
 ### 10.5 Scale: 10,000 concurrent users. What breaks first?
 1. **LLM free-tier rate limits** (Gemini free tier ~10 RPM per project; Groq ~30 RPM per model). Fix: paid tier, per-user rate limits at the gateway, small model for routing, caching repeated intents, a queue with backpressure.
 2. **Third-party quotas** (SerpApi free: 250/month). Fix: cache search results in Redis per `(route, date, filters)` for 2–5 min, coalesce identical searches, paid plans.
-3. **Postgres connections** (a checkpoint per step). Fix: PgBouncer, `AsyncPostgresSaver`, prune old checkpoints, read replica for pgvector.
+3. **Postgres connections and checkpoint growth** (a checkpoint per step). Fix: PgBouncer and `AsyncPostgresSaver` (done), hourly checkpoint retention (done: on the test database 47k → 7k checkpoint rows, 602 → ~152 MB), read replica for pgvector.
 4. **Open SSE connections** to the UI. Fix: async server (FastAPI/uvicorn), several replicas behind a load balancer, resume streams by `thread_id` if a connection drops.
 5. **Workers waiting for approval**: not a problem by design. `interrupt()` + checkpointer means a paused trip is a DB row, not a busy process.
 

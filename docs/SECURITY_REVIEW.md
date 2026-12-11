@@ -67,6 +67,21 @@ the separate issuer is defence in depth against code paths, not secret isolation
 text in the URL (`?ask=`); it is only pre-filled, never sent without a click. Remote access needs §11 of
 docs/plans/mcp-server.md (OAuth 2.1, Streamable HTTP, Origin checks) first.
 
+## Audit addendum (2026-12-11): identity, abuse and memory
+
+Second pass over the whole app (security, load, long-running state). Each fix has a test; commits on `phase-5`.
+
+| Finding | Before | Fix | Verified |
+|---|---|---|---|
+| **Identity from plain headers** | The API trusted `x-tripmate-user` / `x-tripmate-email` next to one static token: with the token, anyone could be any user and, by sending an admin email, reach `/admin/*` | Next.js signs a 60 s HS256 identity token per request (user + email inside; `iss`, `aud`, `exp` required, lifetime capped at 60 s); headers ignored | 13 auth tests (expired, too long-lived, wrong key/issuer/audience, no user, old static token, forged headers). Browser: sign-in, chat, trips, notifications, memories, admin metrics work; the old static token + admin email now gets 401 |
+| **Unlimited user routes** | Only `/agent` was rate-limited; trips, memories, notifications, history and checkout had no limit | One per-user budget, 120/min (`USER_API_PER_MIN`), 429 + `Retry-After`; the route-guard test checks it wraps the internal auth | `test_user_routes_are_rate_limited_per_user` |
+| **Agent memory grew forever** | The A2A SDK's task store kept every task (input + output) and ADK kept every session: 300 calls → 300 tasks, never freed | Keep the newest 1,000 finished tasks / ADK sessions; waiting tasks kept until they finish | 2 + 1 tests (20 calls → 5 kept with a limit of 5) |
+| **Search lock released by the wrong owner** | A slow search (up to 32 s) outlived its 20 s lock, then deleted the next leader's lock: extra paid SerpApi calls | Lock holds a random value, released only if still ours (Lua); SerpApi lock 40 s | `test_leader_that_outlived_its_lock_leaves_the_new_leaders_lock_alone` |
+| **Counters without expiry** | Breaker/rate-limit `INCR` then `EXPIRE` as two calls: a crash between them left a counter that never expired | One `MULTI` with `EXPIRE … NX` | `test_counters_always_expire` |
+
+Not changed (accepted, as above): one shared HMAC key for the identity token (production: RS256 key only on the web
+server), CSP `unsafe-inline`, HS256 agent tokens.
+
 ## How to re-run
 
 ```

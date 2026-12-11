@@ -100,3 +100,28 @@ PgBouncer changes is the connection count: it stays at ~41 with 4 or 8 workers (
 would need ~150 against Postgres's 100). So the stack can now add workers or API containers on more machines, which
 is where the throughput gain comes from. (The direct run's sampler showed 82 because PgBouncer's idle pool from the
 previous run was still connected; the API's own share was ~42, as in the first run.)
+
+
+## Agents as separate processes, before vs after the 2026-12-11 fixes
+
+The runs above keep every agent inside the API process (A2A over ASGI), which hides the cost of real HTTP between
+agents. These runs use the Docker topology on one laptop: all 7 agents as HTTP servers (`scripts/agents.py`, one
+process) and the API with `AGENT_CARD_URLS` and 4 workers; same fixtures profile, 200 users over a 10 s ramp, full
+package bookings. "Before" is commit `b9d234d` (in a separate worktree), "after" is the fixed `phase-5`. Each pair
+was run twice, in both orders. Raw: `docs/test-results/load-2026-12-11/`.
+
+| Run | Users | Completed / failed | Bookings/s | p50 | p95 | p99 |
+|---|---|---|---|---|---|---|
+| before | 200 | 200 / 0 | 16.2 | 3.36 s | 4.77 s | 5.15 s |
+| before (2nd) | 200 | 200 / 0 | 17.3 | 2.03 s | 2.87 s | 3.23 s |
+| **after** | 200 | 200 / 0 | **19.8** | **283 ms** | 484 ms | 548 ms |
+| **after** (2nd) | 200 | 200 / 0 | **19.8** | **273 ms** | 639 ms | 730 ms |
+| before | 500 | 499 / 1 | 11.4 | 30.2 s | 37.9 s | 40.4 s |
+| after | 500 | 499 / 1 | 12.4 | 27.9 s | 35.6 s | 37.0 s |
+
+**Reading it:** at 200 users the fixed build keeps up with the arrival rate (20 users/s), with p50 7–12× lower and
+p95 4–10× lower. The main cause is the A2A client reuse: each agent call used to build a new HTTP client (SSL
+context) and TCP connection. Measured alone over real HTTP, that cost 6.6 ms vs 2.6 ms per call (CPU 5.4 vs 1.8 ms).
+At 500 users both builds saturate the single process that runs all 7 agents (one event loop), so the gain is only
+~8%. The next step there is one process per agent, as the Docker stack already does. Each 500-user run had one
+transient `ReadError`.

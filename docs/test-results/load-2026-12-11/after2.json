@@ -1,0 +1,56 @@
+{
+  "scenario": "package",
+  "users": 200,
+  "ramp_s": 10.0,
+  "wall_s": 10.1,
+  "completed": 200,
+  "failed": 0,
+  "scenarios_per_s": 19.79,
+  "latency_ms": {
+    "search+card": {
+      "n": 200,
+      "p50": 84.3,
+      "p95": 215.6,
+      "p99": 318.4,
+      "max": 383.8,
+      "mean": 106.5
+    },
+    "approve": {
+      "n": 200,
+      "p50": 74.3,
+      "p95": 176.2,
+      "p99": 239.4,
+      "max": 251.7,
+      "mean": 88.8
+    },
+    "checkout": {
+      "n": 200,
+      "p50": 7.2,
+      "p95": 17.4,
+      "p99": 20.5,
+      "max": 27.1,
+      "mean": 8.3
+    },
+    "pay+book": {
+      "n": 200,
+      "p50": 105.2,
+      "p95": 258.7,
+      "p99": 319.3,
+      "max": 395.4,
+      "mean": 131.3
+    },
+    "scenario_total": {
+      "n": 200,
+      "p50": 272.6,
+      "p95": 638.7,
+      "p99": 729.5,
+      "max": 902.4,
+      "mean": 335.0
+    }
+  },
+  "errors": {},
+  "postgres_connections": {
+    "max": 41,
+    "samples": 21
+  }
+}

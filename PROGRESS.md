@@ -5,7 +5,7 @@
 
 **Current phase:** Phase 4 🔨 in progress ([docs/plans/phase-4.md](docs/plans/phase-4.md)): P4.1–P4.8 done, P4.9 docs written (rehearsal + full Docker/web fresh-clone check left), P4.10 blocked. **Phase 5 (MCP server, v2) 🔨** on branch `phase-5` (from `phase-4`): built and tested, browser check of the web hand-off left ([docs/plans/mcp-server.md](docs/plans/mcp-server.md))
 **Mode:** demo (no real bookings, no real money)
-**Last updated:** 2026-12-09 (session 22, payment indexes, PgBouncer and 4 API workers)
+**Last updated:** 2026-12-11 (session 23, audit fixes: memory leaks, A2A client reuse, signed identity, retention)
 
 ---
 
@@ -225,6 +225,11 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 | 2026-12-09 | Price level is computed per offer against Google's typical range, not taken from Google's single `price_level` | Google's level describes only the cheapest fare; per-offer labels are correct for every option |
 | 2026-12-09 | Calendar files are built in the browser from the booking records; no server endpoint | The data is already on the page; no new API surface |
 | 2026-12-09 | "Partly booked" is derived from the ledger (failed sibling, no `:alt` replacement, no cancel-all refund); My Trips filters run in the browser | No new column or migration; the list is at most 100 rows, so client-side filtering needs no new API |
+| 2026-12-11 | Web → API identity is a 60 s HS256 JWT signed by Next.js with `INTERNAL_API_TOKEN`; plain identity headers ignored | A static token + user header let anyone holding the token be any user or an admin; no new dependency (Node crypto, PyJWT) |
+| 2026-12-11 | A2A servers keep at most 1,000 finished tasks; ADK sessions bounded the same way | The SDK defaults kept every task/session forever (memory leak); nothing reads old tasks |
+| 2026-12-11 | Hourly checkpoint retention: keep latest after 1 h idle, delete after 30 days idle unless a captured payment is unswept; chat state keeps 200 messages | Checkpoint tables grew without bound (602 MB on the test DB); TripMate never reads older checkpoints |
+| 2026-12-11 | No HNSW index on `user_memory`; exact search within the user's rows | HNSW post-filtering returned 0 of a busy user's 3 stays; per-user data is small |
+| 2026-12-11 | Per-user limit of 120 requests/min across all user routes besides `/agent` | Only `/agent` was limited; the UI needs ~6/min per tab |
 | 2026-12-07 | A provider "hasn't returned any results" answer is an empty result, not a `SearchError` | Users were told search was down when a route just had no flights |
 
 ## Blockers / open questions
@@ -246,6 +251,20 @@ Status values: ⏳ Not started · 🔨 In progress · ✅ Done · ⛔ Blocked
 ---
 
 ## Session log
+
+### 2026-12-11 (session 23): whole-app audit and fixes (security, load, unbounded state)
+**Done (owner asked for an audit, then "fix these"):** 8 findings, one commit each on `phase-5`, each with a test.
+- **Agent memory leaks:** the A2A SDK's `InMemoryTaskStore` kept every task forever (measured 300 calls → 300 tasks) and ADK's `to_a2a` kept every session. `BoundedTaskStore` keeps the newest 1,000 finished tasks (waiting ones stay); the hotel agent gets a bounded session service.
+- **A2A client reuse:** one httpx + A2A client per agent and event loop instead of one per call; token and trace headers go in the call context. Over real HTTP 6.6 → 2.6 ms per call, CPU 5.4 → 1.8 ms.
+- **Signed identity web → API:** Next.js signs a 60 s HS256 JWT (user + email inside, key `INTERNAL_API_TOKEN`, Node `crypto`, no new dependency); the API ignores plain identity headers. Before, the static token + `x-tripmate-email` of an admin opened `/admin/*`.
+- **Checkpoint retention:** hourly pass in the sweeper loop (Redis lock, one worker): `aprune(keep_latest)` for chats idle 1 h, `aprune(delete)` for chats idle 30 days without a captured, unswept payment. `done()` keeps the newest 200 messages and adjusts `turn_start`. On `tripmate_test`: 47,242 → 6,981 checkpoint rows, 602 → ~152 MB.
+- **Redis fixes:** single-flight lock released only by its owner (Lua compare-and-delete; SerpApi lock 40 s, was 20 s vs a 32 s worst case); breaker and rate-limit counters `INCR` + `EXPIRE NX` in one `MULTI`.
+- **Memory recall correctness:** dropped the HNSW index on `user_memory`. Reproduced on `tripmate_test`: with 40k memories for one user the planner picked HNSW and a recall of their 3 stays returned 0 (3 without the index).
+- **Rate limits** on every user route (`limited_user`, 120/min per user, `USER_API_PER_MIN`); the route-guard test checks it wraps `verify_internal`.
+- **Tests:** offline+db 452 passed (434 before; 1 flaky query-plan test failed once before the changes, passed since), ruff clean. Browser (Alice): sign-in, policy question in chat, `/api/trips`, `/api/notifications`, `/api/memories`, `/api/admin/metrics` all 200 with the signed token; old static token + admin email → 401.
+- **Load (agents as separate HTTP servers, 4 API workers, fixtures, 200 users):** before (`b9d234d`) p50 3.36 s / 2.03 s, 16.2–17.3 bookings/s; after p50 283 / 273 ms, 19.8/s (arrival rate), 0 failures. 500 users: 11.4 → 12.4/s, both limited by the single process running all 7 agents. docs/LOAD_TEST.md, raw in `docs/test-results/load-2026-12-11/`.
+- **Docs:** ARCHITECTURE (trust boundaries + state bounds after §4, §10.5), COMPONENTS (memory index), SECURITY_REVIEW (audit addendum), LOAD_TEST, improvements/report11Dec.md.
+- **Next:** the Phase 4 rehearsal and fresh-clone web check are still open; optionally one process per agent for the local load profile.
 
 ### 2026-12-09 (session 22): scaling: payment indexes, PgBouncer, 4 API workers
 **Done (owner picked items 3 and 2 of the scaling suggestions):**
