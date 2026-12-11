@@ -135,7 +135,10 @@ CREATE TABLE IF NOT EXISTS user_memory (
 );
 ALTER TABLE user_memory ADD COLUMN IF NOT EXISTS hints jsonb NOT NULL DEFAULT '{}';
 CREATE INDEX IF NOT EXISTS user_memory_user_idx ON user_memory (user_id, kind);
-CREATE INDEX IF NOT EXISTS user_memory_embedding_idx ON user_memory USING hnsw (embedding vector_cosine_ops);
+-- No HNSW index here: every recall filters by user (and kind), and an approximate index takes its ~40 nearest rows
+-- of ALL users first, then filters, so a busy user's few past stays came back empty (measured: 0 of 3). A user has a
+-- few hundred rows at most, so the (user_id, kind) index plus an exact sort is both right and fast.
+DROP INDEX IF EXISTS user_memory_embedding_idx;
 CREATE TABLE IF NOT EXISTS policy_chunks (
     id           bigserial PRIMARY KEY,
     policy_id    text NOT NULL,

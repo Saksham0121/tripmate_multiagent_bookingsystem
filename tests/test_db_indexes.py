@@ -51,3 +51,13 @@ async def test_checkpoint_setup_retries_a_lost_startup_race(monkeypatch, fail, o
         with pytest.raises(psycopg.errors.UniqueViolation):
             await db.setup_checkpointer(cp)
         assert cp.calls == 5
+
+
+@pytest.mark.db
+async def test_memory_recall_never_uses_an_approximate_index(pool):
+    """An HNSW index filters AFTER picking its nearest rows of all users: with one busy user (40k memories) a recall
+    of their 3 past stays returned 0 (2026-12-11). Recall must stay an exact search within the user's own rows."""
+    async with pool.connection() as conn:
+        rows = await (await conn.execute(
+            "SELECT indexdef FROM pg_indexes WHERE tablename = 'user_memory' AND indexdef ILIKE '%%hnsw%%'")).fetchall()
+    assert rows == []
