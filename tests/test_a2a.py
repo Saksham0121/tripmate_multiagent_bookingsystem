@@ -288,3 +288,18 @@ async def test_waiting_tasks_are_never_dropped():
         await store.save(Task(id=f"done{i}", context_id="c", status=TaskStatus(state=TaskState.TASK_STATE_COMPLETED)), ctx)
     assert await store.get("waiting", ctx) is not None
     assert await store.get("done0", ctx) is None and await store.get("done4", ctx) is not None
+
+
+async def test_calls_reuse_one_client_per_agent():
+    async def echo(inp, ctx):
+        return {"ok": True}
+    app = make_agent_app("flight-agent", "d", "http://flight-agent.internal", [Skill("search_flights", "d", "flights.search", echo)])
+    made = []
+
+    def transport_for(url):
+        made.append(url)
+        return httpx.ASGITransport(app=app)
+    d = AgentDirectory(["http://flight-agent.internal"], transport_for=transport_for)
+    for user in ("a", "b", "c", "d", "e"):
+        assert await d.call("search_flights", {}, user_id=user) == {"ok": True}
+    assert [u for u in made if u.endswith("/a2a")] == ["http://flight-agent.internal/a2a"]  # once, not per call

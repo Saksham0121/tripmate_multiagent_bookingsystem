@@ -5,11 +5,13 @@ token for that agent (aud) and skill (scope) and the user it acts for (sub). Onl
 after a transport error; side-effect skills never are (RULES.md #9: their ledger keys make a later retry safe).
 """
 
+import asyncio
 import json
+import weakref
 from collections.abc import Callable
 
 import httpx
-from a2a.client import ClientConfig, ClientFactory
+from a2a.client import ClientCallContext, ClientConfig, ClientFactory
 from a2a.client.card_resolver import A2ACardResolver
 from a2a.helpers.proto_helpers import get_data_parts, new_data_message
 from a2a.types import AgentCard, Role, SendMessageRequest, TaskState
@@ -38,10 +40,15 @@ class AgentDirectory:
     def __init__(self, base_urls: list[str], transport_for: Callable[[str], httpx.AsyncBaseTransport] | None = None,
                  errors: dict[str, type[Exception]] | None = None, retry_skills: frozenset[str] = frozenset(),
                  issuer: str = ISSUER):
-        self.base_urls, self.transport_for = base_urls, transport_for or (lambda url: httpx.AsyncHTTPTransport())
+        # Unbounded connections, as before (no pool wait); idle keep-alive connections are reused.
+        self.base_urls, self.transport_for = base_urls, transport_for or (lambda url: httpx.AsyncHTTPTransport(
+            limits=httpx.Limits(max_connections=None, max_keepalive_connections=100)))
         self.issuer = issuer
         self.errors, self.retry_skills = errors or {}, retry_skills
         self.skills: dict[str, tuple[AgentCard, str]] = {}  # skill id -> (card, scope)
+        # One HTTP + A2A client per agent and event loop, reused by every call: building them costs ~3.4 ms of CPU
+        # (SSL context, client setup) plus a new TCP connection per call. The pool is bound to its loop, like llm.py.
+        self._clients: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, dict] = weakref.WeakKeyDictionary()
 
     async def load(self) -> "AgentDirectory":
         found = {}
@@ -51,6 +58,7 @@ class AgentDirectory:
             for s in card.skills:
                 found[s.id] = (card, scope_of(s) or "")
         self.skills = found
+        self._clients = weakref.WeakKeyDictionary()  # cards may have changed: build clients from the new ones
         return self
 
     def agent_for(self, skill: str) -> str:
@@ -76,18 +84,25 @@ class AgentDirectory:
                     raise cause from e
         raise AssertionError("unreachable")
 
+    def _client_for(self, card: AgentCard):
+        url = card.supported_interfaces[0].url
+        per_loop = self._clients.setdefault(asyncio.get_running_loop(), {})
+        if url not in per_loop:
+            http = httpx.AsyncClient(transport=self.transport_for(url), timeout=TIMEOUT_S)
+            per_loop[url] = ClientFactory(ClientConfig(httpx_client=http, streaming=False)).create(card)
+        return per_loop[url]
+
     async def _call_once(self, skill, payload, user_id, task_id, context_id) -> dict:
         card, scope = self.skills[skill]
-        url = card.supported_interfaces[0].url
+        # Per-call headers: a fresh token for this agent + skill + user, and the trace context.
         headers = {"authorization": f"Bearer {issue_token(card.name, [scope], sub=user_id, issuer=self.issuer)}", SKILL_HEADER: skill}
         inject_trace_headers(headers)
-        async with httpx.AsyncClient(transport=self.transport_for(url), headers=headers, timeout=TIMEOUT_S) as http:
-            client = ClientFactory(ClientConfig(httpx_client=http, streaming=False)).create(card)
-            msg = new_data_message({"skill": skill, "input_json": json.dumps(payload)}, role=Role.ROLE_USER,
-                                   task_id=task_id, context_id=context_id)
-            task = None
-            async for resp in client.send_message(SendMessageRequest(message=msg)):
-                task = resp.task
+        msg = new_data_message({"skill": skill, "input_json": json.dumps(payload)}, role=Role.ROLE_USER,
+                               task_id=task_id, context_id=context_id)
+        task = None
+        async for resp in self._client_for(card).send_message(SendMessageRequest(message=msg),
+                                                              context=ClientCallContext(service_parameters=headers)):
+            task = resp.task
         if task is None:
             raise AgentCallError(skill, "NoTask", "agent returned no task")
         state = task.status.state
